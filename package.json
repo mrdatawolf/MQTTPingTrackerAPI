@@ -1,0 +1,23 @@
+{
+  "name": "mqttpingtrackerapi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Reads live ping data from the MQTTPingTracker broker and exposes it as promises for an HTTP/WS layer to sit on top of",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "mqtt": "^5.15.1",
+    "swagger-jsdoc": "^6.3.0",
+    "swagger-ui-express": "^5.0.1"
+  }
+}

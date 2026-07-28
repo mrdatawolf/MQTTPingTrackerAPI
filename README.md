@@ -1,0 +1,102 @@
+# MQTTPingTrackerAPI
+
+Reads the **live** ping stream published by [MQTTPingTracker](../MQTTPingTracker)
+agents and exposes it as promises, for an HTTP/WebSocket layer to build on top
+of later. This repo owns the MQTT connection on the frontend's behalf so the
+frontend never has to speak MQTT directly.
+
+## Why this exists as its own service
+
+MQTTPingTracker's server subscribes to the broker too, but only to `rollup`
+and `status` — it persists durable history and deliberately never touches the
+`live` stream (ephemeral, high-frequency, never stored; see its PLAN.md). A
+frontend that wants to show "what's happening right now" needs a different
+consumer with a different job: no database, no retention, just the latest
+sample per target held in memory. Keeping that here instead of inside
+MQTTPingTracker/server avoids coupling a frontend-facing concern into a
+service whose job is to stay boring and durable.
+
+The alternative considered was skipping this layer entirely and having the
+frontend subscribe to the broker directly over MQTT-over-WebSockets. This repo
+is the chosen path instead — worth remembering if a future rewrite considers
+going the other way.
+
+## Topic shapes this depends on
+
+Published by each agent as `<clientId>/<locationId>/<deviceId>/...`:
+
+| Topic suffix | QoS | Retained | Payload |
+|---|---|---|---|
+| `live/<targetId>` | 0 | no | `{ t, ms, ok }` — one ping result |
+| `rollup/<targetId>` | 1 | no | `{ v, minute, sent, lost, minMs, avgMs, maxMs, p95Ms, lossRuns, longestRun }` |
+| `status` | 1 | yes (+ LWT) | `{ online, ts?, lastError? }` |
+
+See `MQTTPingTracker/PLAN.md` for the authoritative data model if these drift.
+
+## Layout
+
+- `src/topic.js` — pure topic-string parser, no I/O.
+- `src/cache.js` — pure in-memory latest-state store (devices + samples),
+  fed by parsed messages. No network code — this is what's unit-tested.
+- `src/mqttClient.js` — the only file that touches the MQTT connection:
+  connects, subscribes, feeds `cache.js` from `client.on('message', ...)`,
+  and exposes the cache's reads as promises plus `waitForNext` for "block
+  until fresh data" use cases.
+- `src/server.js` — the only file that speaks HTTP: an Express app whose
+  routes are thin wrappers over the `mqttApi` promises. The OpenAPI spec
+  served at `/api/docs` is generated from the `@openapi` JSDoc block above
+  each route (via `swagger-jsdoc`), so the docs can't drift from the routes.
+- `src/index.js` — entrypoint: loads config, connects to MQTT, starts the
+  HTTP server once `mqttApi.ready()` resolves.
+- `src/config.js` — `.env` loader (`MQTT_HOST`, `MQTT_PORT`,
+  `MQTT_CLIENT_ID`, `APIPORT`, `HOST`).
+
+## Running it
+
+```
+npm start        # or: npm run dev  (restarts on file change)
+```
+
+- HTTP API: `http://<HOST>:<APIPORT>` (defaults to `0.0.0.0:3003`)
+- Interactive docs: `http://<HOST>:<APIPORT>/api/docs`
+
+## Routes
+
+| Route | Description |
+|---|---|
+| `GET /health` | Liveness check |
+| `GET /api/devices` | Latest status for every device seen since startup |
+| `GET /api/devices/:deviceId` | Latest status for one device |
+| `GET /api/samples` | Latest live/rollup sample for every device+target seen since startup |
+| `GET /api/samples/:deviceId/:targetId` | Latest sample for one device+target |
+| `GET /api/samples/:deviceId/:targetId/wait?timeoutMs=` | Long-polls until the next sample arrives (or times out, 504) |
+
+## Usage sketch (embedding `mqttApi` directly)
+
+```js
+import { loadConfig } from './src/config.js';
+import { createMqttClient } from './src/mqttClient.js';
+
+const mqttApi = createMqttClient(loadConfig());
+await mqttApi.ready();
+
+const sample = await mqttApi.getLatestSample(deviceId, targetId);
+const devices = await mqttApi.getAllDeviceStatuses();
+```
+
+## Tests
+
+`pnpm test` (or `npm test`) runs `topic.test.js` and `cache.test.js` — both
+exercise pure logic with no broker required. `mqttClient.js` itself is a thin,
+obviously-correct wire-up and isn't separately tested; if it grows real logic,
+pull that logic into `cache.js` or a new pure module first.
+
+## Not built yet
+
+- No WebSocket layer — `/api/samples/:deviceId/:targetId/wait` (long-poll)
+  covers the "block until fresh data" case for now.
+- No filtering by `clientId`/`locationId` in the cache (currently global,
+  covers one deployment); add if multi-tenant isolation is ever needed here.
+- No reconnect-gap handling beyond what the `mqtt` package's `reconnectPeriod`
+  gives for free — a dropped connection just means stale cache entries until
+  new messages arrive.
