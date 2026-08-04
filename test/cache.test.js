@@ -26,6 +26,35 @@ test('records and reads back the latest live sample per device+target', async ()
   assert.equal(all.length, 1);
 });
 
+test('keeps live and rollup records independent for the same device+target', async () => {
+  const cache = createCache();
+  const live = parseTopic(`${CID}/${LID}/${DID}/live/${TID}`);
+  const rollup = parseTopic(`${CID}/${LID}/${DID}/rollup/${TID}`);
+
+  cache.ingest(live, { t: '2026-07-28T10:00:05Z', ms: 15, ok: true });
+  cache.ingest(rollup, { v: 1, minute: '2026-07-28T10:00:00Z', sent: 12, lost: 1 });
+
+  assert.equal((await cache.getLatestLive(DID, TID)).data.ms, 15);
+  assert.equal((await cache.getLatestRollup(DID, TID)).data.sent, 12);
+  assert.equal((await cache.getAllLatestLive()).length, 1);
+  assert.equal((await cache.getAllLatestRollups()).length, 1);
+
+  // The legacy combined view retains its previous last-message-wins behavior.
+  assert.equal((await cache.getLatestSample(DID, TID)).kind, 'rollup');
+});
+
+test('stream-specific waiters ignore the other stream', async () => {
+  const cache = createCache();
+  const live = parseTopic(`${CID}/${LID}/${DID}/live/${TID}`);
+  const rollup = parseTopic(`${CID}/${LID}/${DID}/rollup/${TID}`);
+  const nextLive = cache.waitForNextLive(DID, TID, 1000);
+
+  cache.ingest(rollup, { v: 1, minute: '2026-07-28T10:00:00Z', sent: 12, lost: 0 });
+  cache.ingest(live, { t: '2026-07-28T10:00:05Z', ms: 8, ok: true });
+
+  assert.equal((await nextLive).kind, 'live');
+});
+
 test('records device status separately from target samples', async () => {
   const cache = createCache();
   cache.ingest(parseTopic(`${CID}/${LID}/${DID}/status`), { online: true, ts: '2026-07-28T10:00:00Z' });

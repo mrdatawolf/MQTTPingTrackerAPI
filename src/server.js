@@ -44,6 +44,18 @@ const swaggerSpec = swaggerJsdoc({
             receivedAt: { type: 'string', format: 'date-time' },
           },
         },
+        LiveSample: {
+          allOf: [
+            { $ref: '#/components/schemas/Sample' },
+            { type: 'object', properties: { kind: { type: 'string', enum: ['live'] } } },
+          ],
+        },
+        Rollup: {
+          allOf: [
+            { $ref: '#/components/schemas/Sample' },
+            { type: 'object', properties: { kind: { type: 'string', enum: ['rollup'] } } },
+          ],
+        },
       },
     },
   },
@@ -53,6 +65,13 @@ const swaggerSpec = swaggerJsdoc({
 const MIN_WAIT_MS = 1_000;
 const MAX_WAIT_MS = 60_000;
 const DEFAULT_WAIT_MS = 15_000;
+
+function getTimeoutMs(value) {
+  const requested = parseInt(value, 10);
+  return Number.isFinite(requested)
+    ? Math.min(Math.max(requested, MIN_WAIT_MS), MAX_WAIT_MS)
+    : DEFAULT_WAIT_MS;
+}
 
 export function createApp(mqttApi) {
   const app = express();
@@ -122,6 +141,150 @@ export function createApp(mqttApi) {
       return;
     }
     res.json(status);
+  });
+
+  /**
+   * @openapi
+   * /api/live:
+   *   get:
+   *     summary: List the latest live ping for every device+target seen since startup
+   *     responses:
+   *       200:
+   *         description: Array of live ping records
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: array
+   *               items: { $ref: '#/components/schemas/LiveSample' }
+   */
+  app.get('/api/live', async (_req, res) => {
+    res.json(await mqttApi.getAllLatestLive());
+  });
+
+  /**
+   * @openapi
+   * /api/live/{deviceId}/{targetId}:
+   *   get:
+   *     summary: Get the latest live ping for one device+target
+   *     parameters:
+   *       - { name: deviceId, in: path, required: true, schema: { type: string } }
+   *       - { name: targetId, in: path, required: true, schema: { type: string } }
+   *     responses:
+   *       200:
+   *         description: The latest live ping
+   *         content:
+   *           application/json:
+   *             schema: { $ref: '#/components/schemas/LiveSample' }
+   *       404: { description: No live ping has been seen for this device+target }
+   */
+  app.get('/api/live/:deviceId/:targetId', async (req, res) => {
+    const sample = await mqttApi.getLatestLive(req.params.deviceId, req.params.targetId);
+    if (!sample) {
+      res.status(404).json({ error: 'No live ping seen for this device+target' });
+      return;
+    }
+    res.json(sample);
+  });
+
+  /**
+   * @openapi
+   * /api/live/{deviceId}/{targetId}/wait:
+   *   get:
+   *     summary: Long-poll for the next live ping for one device+target
+   *     parameters:
+   *       - { name: deviceId, in: path, required: true, schema: { type: string } }
+   *       - { name: targetId, in: path, required: true, schema: { type: string } }
+   *       - { name: timeoutMs, in: query, required: false, schema: { type: integer, default: 15000 } }
+   *     responses:
+   *       200:
+   *         description: The next live ping
+   *         content:
+   *           application/json:
+   *             schema: { $ref: '#/components/schemas/LiveSample' }
+   *       504: { description: Timed out waiting for a live ping }
+   */
+  app.get('/api/live/:deviceId/:targetId/wait', async (req, res) => {
+    try {
+      res.json(await mqttApi.waitForNextLive(
+        req.params.deviceId,
+        req.params.targetId,
+        getTimeoutMs(req.query.timeoutMs),
+      ));
+    } catch {
+      res.status(504).json({ error: 'Timed out waiting for a live ping' });
+    }
+  });
+
+  /**
+   * @openapi
+   * /api/rollups:
+   *   get:
+   *     summary: List the latest rollup for every device+target seen since startup
+   *     responses:
+   *       200:
+   *         description: Array of rollup records
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: array
+   *               items: { $ref: '#/components/schemas/Rollup' }
+   */
+  app.get('/api/rollups', async (_req, res) => {
+    res.json(await mqttApi.getAllLatestRollups());
+  });
+
+  /**
+   * @openapi
+   * /api/rollups/{deviceId}/{targetId}:
+   *   get:
+   *     summary: Get the latest rollup for one device+target
+   *     parameters:
+   *       - { name: deviceId, in: path, required: true, schema: { type: string } }
+   *       - { name: targetId, in: path, required: true, schema: { type: string } }
+   *     responses:
+   *       200:
+   *         description: The latest rollup
+   *         content:
+   *           application/json:
+   *             schema: { $ref: '#/components/schemas/Rollup' }
+   *       404: { description: No rollup has been seen for this device+target }
+   */
+  app.get('/api/rollups/:deviceId/:targetId', async (req, res) => {
+    const rollup = await mqttApi.getLatestRollup(req.params.deviceId, req.params.targetId);
+    if (!rollup) {
+      res.status(404).json({ error: 'No rollup seen for this device+target' });
+      return;
+    }
+    res.json(rollup);
+  });
+
+  /**
+   * @openapi
+   * /api/rollups/{deviceId}/{targetId}/wait:
+   *   get:
+   *     summary: Long-poll for the next rollup for one device+target
+   *     parameters:
+   *       - { name: deviceId, in: path, required: true, schema: { type: string } }
+   *       - { name: targetId, in: path, required: true, schema: { type: string } }
+   *       - { name: timeoutMs, in: query, required: false, schema: { type: integer, default: 15000 } }
+   *     responses:
+   *       200:
+   *         description: The next rollup
+   *         content:
+   *           application/json:
+   *             schema: { $ref: '#/components/schemas/Rollup' }
+   *       504: { description: Timed out waiting for a rollup }
+   */
+  app.get('/api/rollups/:deviceId/:targetId/wait', async (req, res) => {
+    try {
+      res.json(await mqttApi.waitForNextRollup(
+        req.params.deviceId,
+        req.params.targetId,
+        getTimeoutMs(req.query.timeoutMs),
+      ));
+    } catch {
+      res.status(504).json({ error: 'Timed out waiting for a rollup' });
+    }
   });
 
   /**
@@ -207,12 +370,12 @@ export function createApp(mqttApi) {
    *         description: Timed out waiting for a new sample
    */
   app.get('/api/samples/:deviceId/:targetId/wait', async (req, res) => {
-    const requested = parseInt(req.query.timeoutMs, 10);
-    const timeoutMs = Number.isFinite(requested)
-      ? Math.min(Math.max(requested, MIN_WAIT_MS), MAX_WAIT_MS)
-      : DEFAULT_WAIT_MS;
     try {
-      res.json(await mqttApi.waitForNext(req.params.deviceId, req.params.targetId, timeoutMs));
+      res.json(await mqttApi.waitForNext(
+        req.params.deviceId,
+        req.params.targetId,
+        getTimeoutMs(req.query.timeoutMs),
+      ));
     } catch {
       res.status(504).json({ error: 'Timed out waiting for a new sample' });
     }

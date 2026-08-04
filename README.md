@@ -36,7 +36,8 @@ See `MQTTPingTracker/PLAN.md` for the authoritative data model if these drift.
 ## Layout
 
 - `src/topic.js` — pure topic-string parser, no I/O.
-- `src/cache.js` — pure in-memory latest-state store (devices + samples),
+- `src/cache.js` — pure in-memory latest-state store (devices, live pings, and
+  rollups),
   fed by parsed messages. No network code — this is what's unit-tested.
 - `src/mqttClient.js` — the only file that touches the MQTT connection:
   connects, subscribes, feeds `cache.js` from `client.on('message', ...)`,
@@ -67,9 +68,19 @@ npm start        # or: npm run dev  (restarts on file change)
 | `GET /health` | Liveness check |
 | `GET /api/devices` | Latest status for every device seen since startup |
 | `GET /api/devices/:deviceId` | Latest status for one device |
-| `GET /api/samples` | Latest live/rollup sample for every device+target seen since startup |
-| `GET /api/samples/:deviceId/:targetId` | Latest sample for one device+target |
-| `GET /api/samples/:deviceId/:targetId/wait?timeoutMs=` | Long-polls until the next sample arrives (or times out, 504) |
+| `GET /api/live` | Latest live ping for every device+target seen since startup |
+| `GET /api/live/:deviceId/:targetId` | Latest live ping for one device+target |
+| `GET /api/live/:deviceId/:targetId/wait?timeoutMs=` | Long-polls until the next live ping arrives |
+| `GET /api/rollups` | Latest rollup for every device+target seen since startup |
+| `GET /api/rollups/:deviceId/:targetId` | Latest rollup for one device+target |
+| `GET /api/rollups/:deviceId/:targetId/wait?timeoutMs=` | Long-polls until the next rollup arrives |
+| `GET /api/samples` | Legacy combined live/rollup view; last message wins |
+| `GET /api/samples/:deviceId/:targetId` | Legacy combined record for one device+target |
+| `GET /api/samples/:deviceId/:targetId/wait?timeoutMs=` | Legacy long-poll that resolves for either stream |
+
+All records in this service are in-memory latest-known values and reset when
+the process restarts. For persisted rollup history, use the sibling
+MQTTPingTracker server's `/api/rollups` endpoint.
 
 ## Usage sketch (embedding `mqttApi` directly)
 
