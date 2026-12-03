@@ -249,6 +249,49 @@ phone and the pushes all agree. The client only paints what it's given.
       `dated_file_exists` (`ok`). Expected interval is the check's
       `refreshMinutes`, so a 10-minute check takes ~20–30 min to go red.
 
+### 7b. Location health from connection tests (decided 2026-12-03)
+**The PWA's main view.** It replaces the MQTTPingTracker view in the app
+"for now" (that data stays in the API). Source: BiztechMQTTServerFrameWork
+on the same broker, `connections/<subjectId>/<projectId>/<systemId>/<checkId>`
+(retained). A *location* is the subject; each *watcher* is the server
+publishing it (`<projectId>/<systemId>`, with a retained
+`<projectId>/<systemId>/heartbeat` every minute). All are `icmp`, every
+minute, today. `src/connections.js` (pure) + `src/frameworkTopic.js`;
+`GET /api/connections`.
+- [x] Each view (one watcher's check of one location) uses the §7a counter
+      and the same global latency limit: down at 2 misses.
+- [x] A watcher's results are **ignored** if its heartbeat is older than
+      2.5 min, its results stopped (2× interval), or it sees most of its
+      locations down while the other watchers mostly see them up (the
+      "everything from Vance went red because Vance went down" case).
+      The "others see them up" condition keeps a real regional outage red
+      instead of ignoring every watcher.
+- [x] Location, from trusted fresh views only: **≥ 50% down → red once it
+      has held 3 minutes** (yellow "confirming" until then), some down →
+      yellow, none → green, no trusted view → unknown. The 3-minute hold
+      exists so a dying watcher is ruled out (2.5 min heartbeat) before
+      its last failures can turn anything red; keep `heartbeatStaleMs <
+      redHoldMs`.
+- [x] Retained results carry their own timestamps and `consecutiveFailures`,
+      so after a restart a long-down location is red at once and a
+      long-dead watcher is ignored at once.
+- [x] **Ignore until green** (decided 2026-12-03), e.g. Alton, which is
+      down for months: a per-browser localStorage list (`web/src/ignores.js`),
+      not shared between phones. An ignore ends when the location is green,
+      or when the gateway's `lastGreenAt` is later than the ignore (it
+      recovered while the app was closed). `lastGreenAt` is in memory, so a
+      gateway restart during a short recovery can miss it.
+- [ ] Once pushes exist (§8), ignores must suppress them too, which a
+      browser-only list can't do: move ignores to the gateway (shared by
+      all phones) at that point.
+- [ ] Simulator support for connection tests (the dev stack can't force
+      these scenarios yet; covered by unit tests and a read-only run
+      against the real broker).
+- [ ] Feed location transitions to SSE (§3) and alerts (§7) instead of
+      MQTTPingTracker check transitions. Red is the push trigger.
+- [ ] Watcher display names come from check labels ("(from Vance)"); move
+      to the shared labels table (§5) when it exists.
+
 ### 7. Alert engine
 - [ ] Pure module (`src/alerts.js`): consumes parsed `status` / `live` /
       `rollup` events plus rules, and emits `open` / `resolve` transitions. Unit

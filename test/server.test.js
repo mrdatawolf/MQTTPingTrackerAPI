@@ -6,6 +6,7 @@ const live = { deviceId: 'device-1', targetId: 'target-1', kind: 'live', data: {
 const rollup = { deviceId: 'device-1', targetId: 'target-1', kind: 'rollup', data: { sent: 12, lost: 0 } };
 
 const check = { deviceId: 'device-1', targetId: 'target-1', type: 'ping', state: 'yellow', reason: 'slow', misses: 1 };
+const connections = { checkedAt: 'x', locations: [{ subjectId: 'a', state: 'green', views: [] }], watchers: [] };
 const settings = { latencyMs: 500, yellowAfter: 1, redAfter: 2 };
 
 function createFakeMqttApi() {
@@ -17,6 +18,7 @@ function createFakeMqttApi() {
     getAllCheckHealth: async () => [check],
     getCheckHealth: async (deviceId, targetId) => deviceId === check.deviceId && targetId === check.targetId ? check : null,
     getHealthSettings: async () => settings,
+    getConnections: async () => connections,
     updateHealthSettings: async (patch) => Object.assign(settings, patch),
   };
 }
@@ -71,4 +73,8 @@ test('settings: PUT validates and updates the latency limit', async () => {
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.latencyMs, 250);
   assert.equal((await callRoute('/api/settings')).body.latencyMs, 250);
+});
+
+test('connections route returns locations and watchers', async () => {
+  assert.deepEqual((await callRoute('/api/connections')).body, connections);
 });

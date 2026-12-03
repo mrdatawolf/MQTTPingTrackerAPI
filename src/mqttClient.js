@@ -2,6 +2,8 @@ import mqtt from 'mqtt';
 import { parseTopic } from './topic.js';
 import { createCache } from './cache.js';
 import { createHealth } from './health.js';
+import { createConnections } from './connections.js';
+import { parseFrameworkTopic } from './frameworkTopic.js';
 
 // Connects to the MQTTPingTracker broker, subscribes to live/rollup/status,
 // and feeds every message into an in-memory cache — exposing reads as
@@ -14,9 +16,16 @@ function logTransitions(transitions) {
   }
 }
 
+function logLocationTransitions(transitions) {
+  for (const t of transitions) {
+    console.log(`[MQTTAPI] location ${t.label ?? t.subjectId}: ${t.from} -> ${t.state}${t.reason ? ` (${t.reason})` : ''}`);
+  }
+}
+
 export function createMqttClient(config) {
   const cache = createCache();
   const health = createHealth(config.health);
+  const connections = createConnections({ latencyMs: config.health.latencyMs });
   const client = mqtt.connect(`mqtt://${config.mqttHost}:${config.mqttPort}`, {
     clientId: config.mqttClientId,
     username: config.mqttUsername,
@@ -27,7 +36,10 @@ export function createMqttClient(config) {
 
   const ready = new Promise((resolve) => {
     client.on('connect', () => {
-      client.subscribe(['+/+/+/live/+', '+/+/+/rollup/+', '+/+/+/status'], { qos: 1 }, (err, granted) => {
+      client.subscribe([
+        '+/+/+/live/+', '+/+/+/rollup/+', '+/+/+/status', // MQTTPingTracker
+        'connections/#', '+/+/heartbeat', // BiztechMQTTServerFrameWork
+      ], { qos: 1 }, (err, granted) => {
         if (err) {
           console.error('[MQTTAPI] subscribe failed:', err.message || String(err));
           return;
@@ -44,11 +56,16 @@ export function createMqttClient(config) {
 
   client.on('message', (topic, payload) => {
     const parsed = parseTopic(topic);
-    if (!parsed) return;
+    const framework = parsed ? null : parseFrameworkTopic(topic);
+    if (!parsed && !framework) return;
     let data;
     try {
       data = JSON.parse(payload.toString());
     } catch {
+      return;
+    }
+    if (framework) {
+      logLocationTransitions(connections.ingest(framework, data));
       return;
     }
     cache.ingest(parsed, data);
@@ -58,7 +75,10 @@ export function createMqttClient(config) {
   // Catches checks whose results stopped arriving. Transitions are only
   // logged for now; the SSE stream and alert engine (PLAN.md §3, §7) will
   // consume them.
-  const ticker = setInterval(() => logTransitions(health.tick()), 1_000);
+  const ticker = setInterval(() => {
+    logTransitions(health.tick());
+    logLocationTransitions(connections.tick());
+  }, 1_000);
   ticker.unref();
 
   return {
@@ -78,7 +98,12 @@ export function createMqttClient(config) {
     getAllCheckHealth: () => Promise.resolve(health.list()),
     getCheckHealth: (deviceId, targetId) => Promise.resolve(health.get(deviceId, targetId)),
     getHealthSettings: () => Promise.resolve(health.getSettings()),
-    updateHealthSettings: (patch) => Promise.resolve(health.updateSettings(patch)),
+    // One global latency limit for both data sets.
+    updateHealthSettings: (patch) => {
+      connections.updateSettings(patch);
+      return Promise.resolve(health.updateSettings(patch));
+    },
+    getConnections: () => Promise.resolve(connections.snapshot()),
     close: () => {
       clearInterval(ticker);
       return new Promise((resolve) => client.end(false, {}, resolve));

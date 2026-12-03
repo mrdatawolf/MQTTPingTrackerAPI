@@ -65,6 +65,60 @@ const swaggerSpec = swaggerJsdoc({
             checkedAt: { type: 'string', format: 'date-time' },
           },
         },
+        ConnectionView: {
+          type: 'object',
+          description: 'One watching server\'s view of a location.',
+          properties: {
+            watcher: { type: 'string', description: 'Watcher name, from the check label ("from Vance")' },
+            watcherKey: { type: 'string', description: 'projectId/systemId of the watching server' },
+            checkId: { type: 'string' },
+            label: { type: 'string' },
+            host: { type: 'string' },
+            state: { type: 'string', enum: ['green', 'yellow', 'red'] },
+            reason: { type: 'string', nullable: true, enum: ['failed', 'slow', null] },
+            misses: { type: 'integer' },
+            available: { type: 'boolean', nullable: true },
+            latencyMs: { type: 'number', nullable: true },
+            packetLoss: { type: 'number', nullable: true },
+            error: { type: 'string', nullable: true },
+            lastSeenAt: { type: 'string', format: 'date-time' },
+            ignored: {
+              type: 'string', nullable: true, enum: ['no-heartbeat', 'no-results', 'disagrees', 'stale', null],
+              description: 'Why this view isn\'t counted, or null if it is',
+            },
+          },
+        },
+        Location: {
+          type: 'object',
+          properties: {
+            subjectId: { type: 'string' },
+            label: { type: 'string' },
+            state: { type: 'string', enum: ['green', 'yellow', 'red', 'unknown'] },
+            reason: { type: 'string', nullable: true, enum: ['partial', 'confirming', 'down', 'no-watchers', null] },
+            since: { type: 'string', format: 'date-time' },
+            downSince: { type: 'string', format: 'date-time', nullable: true },
+            lastGreenAt: {
+              type: 'string', format: 'date-time', nullable: true,
+              description: 'Last time it was green (in memory; null after a restart until next green). The PWA clears a user\'s ignore when this passes the time they ignored it.',
+            },
+            watchersDown: { type: 'integer' },
+            watchersCounted: { type: 'integer' },
+            views: { type: 'array', items: { $ref: '#/components/schemas/ConnectionView' } },
+          },
+        },
+        Watcher: {
+          type: 'object',
+          properties: {
+            key: { type: 'string' },
+            projectId: { type: 'string' },
+            systemId: { type: 'string' },
+            name: { type: 'string' },
+            trusted: { type: 'boolean' },
+            reason: { type: 'string', nullable: true, enum: ['no-heartbeat', 'no-results', 'disagrees', null] },
+            lastHeartbeatAt: { type: 'string', format: 'date-time', nullable: true },
+            locations: { type: 'integer' },
+          },
+        },
         HealthSettings: {
           type: 'object',
           properties: {
@@ -412,6 +466,32 @@ export function createApp(mqttApi, { webRoot } = {}) {
     } catch {
       res.status(504).json({ error: 'Timed out waiting for a new sample' });
     }
+  });
+
+  /**
+   * @openapi
+   * /api/connections:
+   *   get:
+   *     summary: Location colours from BiztechMQTTServerFrameWork connection tests
+   *     description: >
+   *       Each location is judged only by trusted watching servers (PLAN.md §7b).
+   *       Red when 50% or more of them see it down for 3 minutes (yellow while
+   *       confirming), yellow when fewer do, green when none do, unknown when no
+   *       trusted watcher reports it.
+   *     responses:
+   *       200:
+   *         description: Locations and watching servers
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 checkedAt: { type: string, format: date-time }
+   *                 locations: { type: array, items: { $ref: '#/components/schemas/Location' } }
+   *                 watchers: { type: array, items: { $ref: '#/components/schemas/Watcher' } }
+   */
+  app.get('/api/connections', async (_req, res) => {
+    res.json(await mqttApi.getConnections());
   });
 
   /**

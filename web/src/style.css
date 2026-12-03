@@ -18,3 +18,15 @@ h2 { font-size: 1rem; margin: 1.25rem 0 0; color: #94a3b8; }
 .state-red { font-weight: 600; }
 .setting { display: grid; gap: .5rem; padding: .75rem 0; }
 .setting input { width: 100%; }
+details summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; cursor: pointer; list-style: none; }
+details summary::-webkit-details-marker { display: none; }
+summary .name { color: #e2e8f0; }
+summary .detail { color: #94a3b8; font-size: .875rem; font-weight: 400; }
+.views { margin: .25rem 0 0 1.25rem; }
+.views li { border: 0; padding: .2rem 0; font-size: .875rem; color: #cbd5e1; }
+.ignored { color: #64748b; }
+.ignored-location summary .name { color: #94a3b8; }
+button.ignore {
+  margin: .5rem 0 .25rem 1.25rem; padding: .4rem .75rem; border-radius: .375rem;
+  border: 1px solid #334155; background: #1e293b; color: #e2e8f0; font: inherit; font-size: .875rem;
+}

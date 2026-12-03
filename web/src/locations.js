@@ -1,0 +1,53 @@
+// Pure display helpers for /api/connections (../PLAN.md §7b). The gateway
+// decides every colour; these only word and order what it sends.
+import { timeAgo } from './format.js';
+
+const ORDER = { red: 0, yellow: 1, unknown: 2, green: 3 };
+
+// Worst first, then by name, so problems are at the top.
+export function sortLocations(locations) {
+  return [...locations].sort((a, b) =>
+    (ORDER[a.state] ?? 2) - (ORDER[b.state] ?? 2) || String(a.label).localeCompare(String(b.label)));
+}
+
+const LOCATION_REASONS = {
+  down: (l) => `down (${l.watchersDown} of ${l.watchersCounted} watchers)`,
+  confirming: (l) => `${l.watchersDown} of ${l.watchersCounted} watchers see it down, confirming`,
+  partial: (l) => `${l.watchersDown} of ${l.watchersCounted} watchers see it down`,
+  'no-watchers': () => 'no watcher reporting',
+};
+
+export function describeLocation(l) {
+  if (l.state === 'green') return `${l.watchersCounted} watcher${l.watchersCounted === 1 ? '' : 's'}, all up`;
+  return LOCATION_REASONS[l.reason]?.(l) ?? l.state;
+}
+
+const IGNORED = {
+  'no-heartbeat': 'ignored: watcher silent',
+  'no-results': 'ignored: watcher not reporting',
+  disagrees: 'ignored: watcher sees everything down',
+  stale: 'ignored: no recent result',
+};
+
+// "from Vance: 82 ms" / "from STL: no reply, 3 misses (ignored: …)".
+export function describeView(v, now = Date.now()) {
+  let text;
+  if (v.reason === 'failed') text = `no reply, ${v.misses} miss${v.misses === 1 ? '' : 'es'}`;
+  else if (v.reason === 'slow') text = `slow (${v.latencyMs} ms)`;
+  else text = typeof v.latencyMs === 'number' ? `${v.latencyMs} ms` : 'up';
+  const ignored = v.ignored ? ` (${IGNORED[v.ignored] ?? 'ignored'}, ${timeAgo(v.lastSeenAt, now)})` : '';
+  return `from ${v.watcher}: ${text}${ignored}`;
+}
+
+const WATCHER_REASONS = {
+  'no-heartbeat': (w, now) => `no heartbeat since ${timeAgo(w.lastHeartbeatAt, now)}`,
+  'no-results': () => 'results stopped',
+  disagrees: () => 'sees most locations down while others see them up',
+};
+
+export function describeWatcher(w, now = Date.now()) {
+  const n = `${w.locations} location${w.locations === 1 ? '' : 's'}`;
+  if (w.trusted) return `${w.name}: OK, watching ${n}`;
+  const why = WATCHER_REASONS[w.reason]?.(w, now) ?? w.reason;
+  return `${w.name}: ignored, ${why}`;
+}

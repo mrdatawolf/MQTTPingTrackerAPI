@@ -1,5 +1,7 @@
 import { registerSW } from 'virtual:pwa-register';
-import { timeAgo, shortId, sortDevices, sortChecks, describeCheck } from './format.js';
+import { sortLocations, describeLocation, describeView, describeWatcher } from './locations.js';
+import { loadIgnores, saveIgnores, addIgnore, removeIgnore, pruneIgnores } from './ignores.js';
+import { timeAgo } from './format.js';
 import './style.css';
 
 // Scaffold only: proves the build → gateway → same-origin /api path works.
@@ -14,11 +16,16 @@ const updateSW = registerSW({
   },
 });
 
-const list = document.getElementById('devices');
-const checkList = document.getElementById('checks');
+const locationList = document.getElementById('locations');
+const watcherList = document.getElementById('watchers');
+const ignoredList = document.getElementById('ignored');
+const ignoredHeading = document.getElementById('ignored-heading');
 const message = document.getElementById('message');
 const latency = document.getElementById('latency');
 const latencyValue = document.getElementById('latency-value');
+const open = new Set(); // locations the user has expanded, kept across refreshes
+let ignores = loadIgnores(localStorage);
+let last = null; // last /api/connections response, to re-render after a click
 
 async function getJson(url, init) {
   const res = await fetch(url, init);
@@ -26,28 +33,70 @@ async function getJson(url, init) {
   return res.json();
 }
 
-// Colours come from the gateway (../PLAN.md §7a); this only paints them.
-function renderChecks(checks) {
-  checkList.replaceChildren(...sortChecks(checks).map((c) => {
-    const li = document.createElement('li');
-    li.className = `state-${c.state}`;
-    li.textContent = describeCheck(c);
-    return li;
-  }));
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function setIgnores(next) {
+  ignores = next;
+  saveIgnores(localStorage, ignores);
+  if (last) render(last);
+}
+
+function ignoreButton(l) {
+  const ignoredAt = ignores[l.subjectId];
+  if (!ignoredAt && l.state === 'green') return null;
+  const button = el('button', 'ignore', ignoredAt ? 'Stop ignoring' : "Ignore until it's back up");
+  button.type = 'button';
+  button.addEventListener('click', () =>
+    setIgnores(ignoredAt ? removeIgnore(ignores, l.subjectId) : addIgnore(ignores, l.subjectId)));
+  return button;
+}
+
+// Colours come from the gateway (../PLAN.md §7b); this only paints them.
+function renderLocation(l, now) {
+  const ignoredAt = ignores[l.subjectId];
+  const li = el('li', ignoredAt ? 'ignored-location' : null);
+  const details = el('details');
+  details.open = open.has(l.subjectId);
+  details.addEventListener('toggle', () => (details.open ? open.add(l.subjectId) : open.delete(l.subjectId)));
+  const summary = el('summary', ignoredAt ? 'state-unknown' : `state-${l.state}`);
+  const detail = ignoredAt ? `${describeLocation(l)} · ignored ${timeAgo(ignoredAt, now)}` : describeLocation(l);
+  summary.append(el('span', 'name', l.label), el('span', 'detail', detail));
+  const views = el('ul', 'views');
+  views.append(...l.views.map((v) => el('li', v.ignored ? 'state-unknown ignored' : `state-${v.state}`, describeView(v, now))));
+  details.append(summary, views);
+  const button = ignoreButton(l);
+  if (button) details.append(button);
+  li.append(details);
+  return li;
+}
+
+function render({ locations, watchers }) {
+  const now = Date.now();
+  const pruned = pruneIgnores(ignores, locations);
+  if (pruned.cleared.length) {
+    ignores = pruned.ignores;
+    saveIgnores(localStorage, ignores);
+  }
+  const sorted = sortLocations(locations);
+  const watched = sorted.filter((l) => !ignores[l.subjectId]);
+  const ignored = sorted.filter((l) => ignores[l.subjectId]);
+  message.textContent = locations.length ? '' : 'No locations seen yet.';
+  locationList.replaceChildren(...watched.map((l) => renderLocation(l, now)));
+  ignoredList.replaceChildren(...ignored.map((l) => renderLocation(l, now)));
+  ignoredHeading.hidden = ignored.length === 0;
+  watcherList.replaceChildren(...watchers.map((w) =>
+    el('li', w.trusted ? 'state-green' : 'state-unknown', describeWatcher(w, now))));
 }
 
 async function refresh() {
   try {
-    const [devicesRaw, checks] = await Promise.all([getJson('/api/devices'), getJson('/api/checks')]);
-    const devices = sortDevices(devicesRaw);
-    message.textContent = devices.length ? '' : 'No devices seen yet.';
-    renderChecks(checks);
-    list.replaceChildren(...devices.map((d) => {
-      const li = document.createElement('li');
-      li.className = d.online ? 'online' : 'offline';
-      li.textContent = `${d.online ? '●' : '○'} ${shortId(d.deviceId)} — ${d.online ? 'online' : 'offline'}, updated ${timeAgo(d.receivedAt)}`;
-      return li;
-    }));
+    last = await getJson('/api/connections');
+    render(last);
   } catch (err) {
     message.textContent = `Can't reach the gateway (${err.message}).`;
   }

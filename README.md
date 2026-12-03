@@ -46,6 +46,9 @@ See `MQTTPingTracker/PLAN.md` for the authoritative data model if these drift.
 - `src/health.js` — pure per-check colour logic (green/yellow/red/unknown
   from consecutive misses; PLAN.md §7a). No timers or I/O; `mqttClient.js`
   feeds it and ticks it once a second.
+- `src/connections.js`, `src/frameworkTopic.js` — pure location-health
+  logic and topic parsing for BiztechMQTTServerFrameWork's `connections/…`
+  and heartbeat topics (PLAN.md §7b).
 - `src/mqttClient.js` — the only file that touches the MQTT connection:
   connects, subscribes, feeds `cache.js` from `client.on('message', ...)`,
   and exposes the cache's reads as promises plus `waitForNext` for "block
@@ -173,6 +176,7 @@ No login exists yet (PLAN.md §6): keep port 3003 LAN-only until it does.
 | `GET /api/rollups` | Latest rollup for every device+target seen since startup |
 | `GET /api/rollups/:deviceId/:targetId` | Latest rollup for one device+target |
 | `GET /api/rollups/:deviceId/:targetId/wait?timeoutMs=` | Long-polls until the next rollup arrives |
+| `GET /api/connections` | **Main view.** Location colours from BiztechMQTTServerFrameWork connection tests, each watcher's view, and which watching servers are being ignored (PLAN.md §7b) |
 | `GET /api/checks` | Every check's colour as decided by the gateway: `green`, `yellow` (1 miss), `red` (2 misses), `unknown` (agent offline / no result yet) |
 | `GET /api/checks/:deviceId/:targetId` | One check's colour |
 | `GET /api/settings` | Health settings (latency limit, miss thresholds) |
