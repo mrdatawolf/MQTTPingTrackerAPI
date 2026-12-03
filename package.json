@@ -2,6 +2,7 @@
   "name": "mqttpingtrackerapi",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Reads live ping data from the MQTTPingTracker broker and exposes it as promises for an HTTP/WS layer to sit on top of",
   "engines": {

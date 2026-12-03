@@ -5,6 +5,21 @@ promises, for an HTTP/WebSocket layer to build on top of. See **README.md**
 for the full architecture rationale and the topic/payload table — this file
 is just working notes for picking the project back up.
 
+## Current direction: PWA gateway (decided 2026-12-03) — read PLAN.md first
+
+This repo is being extended into **the only backend for the phone PWA, and
+the server that hosts it** (source in `web/`, which has its own `CLAUDE.md`
+and `TODO.md`. It is built into this repo's Docker image and served from the
+same origin, not from GitHub Pages; the old `MQTTPingTrackerWeb` repo is
+retired). It gains Docker Compose
+packaging, a local dev profile (throwaway Mosquitto + traffic simulator), a
+live stream to the browser, a history passthrough to MQTTPingTracker's API,
+PGlite persistence, auth, an alert engine, and Web Push. It will be exposed
+through a Cloudflare Tunnel at `pwa.biztechro.com` once testing is done. The
+broker stays private. **PLAN.md has the full TODO list and open questions.**
+Where this file disagrees with PLAN.md (notably the auth/CORS stance and
+the process-supervisor item below), PLAN.md is the newer decision.
+
 ## Relationship to MQTTPingTracker
 
 Sibling repo at `../MQTTPingTracker` (same parent directory as this one). Its
@@ -50,6 +65,11 @@ next to each route via `swagger-jsdoc`, served at `/api/docs` through
 `swagger-ui-express` — same interactive-docs pattern as `../BTPingAPI`, except
 the spec is derived from the route code instead of hand-maintained separately.
 
+PWA gateway work is currently in the design/implementation planning phase.
+Docker Compose, the local dev Mosquitto/simulator stack, SSE/WebSocket live
+streaming, history proxying, PGlite persistence, auth/CORS, alerting, and Web
+Push are tracked in `PLAN.md`; they are not yet implemented.
+
 **Not built yet:** no WebSocket layer (the long-poll `/wait` route covers the
 common case for now). See README.md's "Not built yet" section for the rest
 (no per-tenant filtering, no gap-fill on reconnect).
@@ -65,3 +85,8 @@ common case for now). See README.md's "Not built yet" section for the rest
       anywhere persistent.
 - No auth/CORS restrictions by design — internal-only deployment, same trust
   boundary as the MQTT broker feeding it. Revisit if that ever changes.
+  **→ It changed (2026-12-03):** the PWA gateway will be internet-facing
+  via Cloudflare Tunnel, so auth is required before go-live. It also serves
+  the PWA from the same origin, so the wide-open `cors()` gets removed rather
+  than replaced with an allow-list. See PLAN.md §6. The supervisor item above becomes compose
+  `restart: unless-stopped` (PLAN.md §1).

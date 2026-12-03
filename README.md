@@ -5,6 +5,10 @@ agents and exposes it as promises, for an HTTP/WebSocket layer to build on top
 of later. This repo owns the MQTT connection on the frontend's behalf so the
 frontend never has to speak MQTT directly.
 
+It is being developed as the PWA gateway for `pwa.biztechro.com`, and will
+also serve the PWA itself (source in [web/](web/)); see `PLAN.md` for the Docker,
+real-time, history, persistence, authentication, alerting, and push design.
+
 ## Why this exists as its own service
 
 MQTTPingTracker's server subscribes to the broker too, but only to `rollup`
@@ -61,6 +65,11 @@ npm start        # or: npm run dev  (restarts on file change)
 - HTTP API: `http://<HOST>:<APIPORT>` (defaults to `0.0.0.0:3003`)
 - Interactive docs: `http://<HOST>:<APIPORT>/api/docs`
 
+Docker Compose packaging and the throwaway Mosquitto/simulator dev profile
+are planned in `PLAN.md` sections 1-2 and are not built yet. Until then,
+run the Node process directly against a broker and use `.env.example` as the
+configuration template.
+
 ## Routes
 
 | Route | Description |
@@ -77,6 +86,7 @@ npm start        # or: npm run dev  (restarts on file change)
 | `GET /api/samples` | Legacy combined live/rollup view; last message wins |
 | `GET /api/samples/:deviceId/:targetId` | Legacy combined record for one device+target |
 | `GET /api/samples/:deviceId/:targetId/wait?timeoutMs=` | Legacy long-poll that resolves for either stream |
+| `GET /api/docs` | Interactive Swagger/OpenAPI documentation |
 
 All records in this service are in-memory latest-known values and reset when
 the process restarts. For persisted rollup history, use the sibling
@@ -97,10 +107,10 @@ const devices = await mqttApi.getAllDeviceStatuses();
 
 ## Tests
 
-`pnpm test` (or `npm test`) runs `topic.test.js` and `cache.test.js` — both
-exercise pure logic with no broker required. `mqttClient.js` itself is a thin,
-obviously-correct wire-up and isn't separately tested; if it grows real logic,
-pull that logic into `cache.js` or a new pure module first.
+`npm test` runs the Node test suite, including pure topic/cache tests and
+HTTP route tests. Broker-independent tests require no live Mosquitto instance.
+`mqttClient.js` remains a thin wire-up; if it grows real logic, pull that logic
+into `cache.js` or a new pure module first.
 
 ## Not built yet
 
@@ -111,3 +121,7 @@ pull that logic into `cache.js` or a new pure module first.
 - No reconnect-gap handling beyond what the `mqtt` package's `reconnectPeriod`
   gives for free — a dropped connection just means stale cache entries until
   new messages arrive.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

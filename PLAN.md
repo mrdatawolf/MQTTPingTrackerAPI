@@ -1,0 +1,254 @@
+# MQTTPingTrackerAPI — PWA Gateway Plan
+
+Status: direction agreed 2026-12-03; nothing in this file is built yet.
+Revised 2026-12-03: the gateway also **serves the PWA** from the same origin.
+The PWA will not be hosted on GitHub Pages (see "Hosting decision" below).
+The PWA source lives in `web/` in this repo (merged in from the former
+`MQTTPingTrackerWeb` repo, 2026-12-03). `web/TODO.md` is the frontend half of
+this plan.
+
+## Why this repo, and what changes
+
+This repo already exists to hold the MQTT connection on the frontend's
+behalf (see README "Why this exists as its own service"). The phone PWA needs
+exactly that, plus a few things a static site can't do. This repo is
+therefore growing from an "internal live-data API" into **the only backend
+the PWA talks to, and the server that delivers the PWA itself**:
+
+```
+Phones (installed PWA)
+   │  HTTPS, one origin: pwa.biztechro.com (Cloudflare Tunnel)
+   ▼
+MQTTPingTrackerAPI  (Docker Compose)          MQTTPingTracker/server
+  ├─ /            built PWA (static)  ──HTTP──▶ /api/rollups, /api/status-events
+  ├─ /api/stream  live stream (SSE)              (stays internal, unchanged)
+  ├─ /api/history/*  history passthrough
+  ├─ alert engine + Web Push sender
+  ├─ push subscriptions, alert state,
+  │  labels/topology (PGlite on a volume)
+  └─ MQTT subscriber (unchanged core)
+   ▲
+Mosquitto (stays private: no WebSocket listener, no public exposure)
+```
+
+Consequences worth remembering:
+
+- **The broker never faces the internet.** Only this service talks MQTT, so
+  no `wss://` listener or broker certificate is needed.
+- **One origin for everything.** The app and its API share
+  `pwa.biztechro.com`, so there is no CORS in production. Cookies just work,
+  including for `EventSource` and the service worker. Cloudflare Access
+  becomes a real auth option (§6).
+- **The app and the API ship together.** One image, one version. API contract
+  changes and the matching UI changes deploy in one step, so the app never
+  runs against an older or newer API.
+- **MQTTPingTracker keeps its "no server-side alerting" decision.** Alerting
+  lives here, not in the durable ingest service.
+- **This service now owns state.** It used to be in-memory only; push
+  subscriptions, alert state and labels/topology must survive restarts.
+- **The "no auth / no CORS, internal only" stance in CLAUDE.md no longer
+  holds** once the tunnel is up. Auth is a prerequisite for going live.
+
+## Hosting decision (2026-12-03)
+
+The earlier plan had the PWA on GitHub Pages calling the gateway
+cross-origin. Since the gateway is moving into Docker anyway, it now serves
+the built PWA too. Reasons:
+
+- No CORS allow-list to maintain, and no cross-origin auth problems:
+  `EventSource` can't send headers, but it does send same-origin cookies, and
+  Cloudflare Access cookies work.
+- The PWA no longer needs a "gateway URL" setup field: the API is always
+  `/api` on the same origin.
+- The source can stay private, and there's no public site that exposes
+  internal hostnames. (Pages sites are public, and Pages on a private repo
+  needs a paid plan.)
+- Phone testing needs one tunnel instead of two.
+- Cost: the gateway image now has a frontend build step. It also owns static
+  caching headers, and service-worker scope matters (§1b).
+
+**Source layout (decided 2026-12-03):** the PWA lives in `web/` in this
+repo, with its own `package.json`, `npm run dev` and `TODO.md`. That gives one
+checkout and one image, and an API contract change ships in the same commit
+as its UI change. The separate `MQTTPingTrackerWeb` repo (which had no
+commits) is retired. Keeping `web/` dependencies separate from the gateway's
+`package.json` keeps frontend tooling out of the runtime image.
+
+## TODO
+
+### 1. Containerize
+- [ ] Multi-stage `Dockerfile`:
+      1. **web build stage**: `node:22-alpine`, copy `web/`,
+         `npm ci && npm run build` → `web/dist/`.
+      2. **runtime stage**: `node:22-alpine`, `npm ci --omit=dev` for the
+         gateway, copy `dist/` to `/app/public`. Run as non-root.
+         `HEALTHCHECK` on `/health`.
+- [ ] `.dockerignore`: `node_modules`, `web/node_modules`, `web/dist`,
+      `.env`, `.git`, so local builds don't leak into the image.
+- [ ] `compose.yaml`: `gateway` service built from the repo root,
+      `restart: unless-stopped` (this replaces the open "process supervisor"
+      item in CLAUDE.md), a named volume at `/data` for the database, and
+      `.env` via `env_file`.
+- [ ] Broker address inside the container: `MQTT_HOST=localhost` points at the
+      container itself. Document `host.docker.internal` (with
+      `extra_hosts: ["host.docker.internal:host-gateway"]` on Linux) or the
+      broker's static IP.
+- [ ] `cloudflared` service under a compose **profile** (`--profile tunnel`),
+      configured with `TUNNEL_TOKEN` from `.env`. Off by default so local
+      testing never exposes anything. Hostname: `pwa.biztechro.com`, serving
+      both the app and the API (the user is setting up the tunnel after
+      testing). TLS terminates at Cloudflare, so no Caddy/cert handling in
+      compose.
+
+### 1b. Serving the PWA
+- [ ] `WEB_ROOT` env var (default `/app/public` in the container; unset in
+      bare-Node dev means "don't serve the app"). `express.static` on it,
+      mounted **after** the `/api` and `/health` routes.
+- [ ] SPA fallback: any `GET` that isn't `/api/*` or `/health`, and accepts
+      `text/html`, gets `index.html`. Unknown `/api/*` paths must still return
+      a JSON 404, never the app shell.
+- [ ] Bare-Node option: set `WEB_ROOT=./web/dist` after `npm run build` in
+      `web/` to serve the built app without Docker.
+- [ ] Cache headers: `index.html`, `sw.js` (or whatever the service worker
+      file is called) and `manifest.webmanifest` get `Cache-Control: no-cache`.
+      Hashed assets under `assets/` get
+      `public, max-age=31536000, immutable`. Getting this wrong breaks the
+      PWA's update flow.
+- [ ] Service worker scope is `/`, so it sees `/api` requests too. The PWA's
+      navigation fallback must deny-list `/api/` (including `/api/docs`) and
+      must never cache `/api/stream`. That work lives in the PWA repo, but
+      note it here because the paths are defined here.
+- [ ] Keep all API routes under `/api` (already true except `/health`), so
+      the app owns every other path.
+
+### 2. Local dev / test stack
+- [ ] Keep `npm run dev` (bare Node, `--watch`) working against any broker,
+      API only.
+- [ ] PWA development: `npm run dev` in `web/` starts Vite (`:5173`), which **proxies
+      `/api` to `http://localhost:3003`**. The browser then sees one origin in
+      dev too, so dev needs no CORS. This replaces the earlier
+      `VITE_GATEWAY_URL` approach.
+- [ ] Full-stack check: `docker compose --profile dev up --build` builds the
+      real image (app + API) on `http://localhost:3003`. Service workers and
+      push work on `localhost` without HTTPS.
+- [ ] `--profile dev` in compose adds a throwaway **Mosquitto** container and a
+      **simulator** that publishes fake `status` / `live` / `rollup` traffic
+      for a few made-up devices and targets. Topic and payload shapes are copied from
+      `../MQTTPingTracker/PLAN.md`.
+- [ ] Simulator controls to force scenarios on demand (device goes offline
+      via LWT-style status, target loss streak, recovery), so alerts and toasts
+      can be tested without breaking a real network. Put the scenario logic
+      in a pure module (repo convention) and keep the MQTT wiring thin.
+- [ ] Alternative for realistic data: point a real MQTTPingTracker agent at
+      the dev Mosquitto (`MQTT_HOST=localhost`, dev port).
+- [ ] Real-phone testing: one throwaway `cloudflared tunnel --url
+      http://localhost:3003` against the compose stack, which serves both the
+      app and the API. Write the exact steps in README once tried.
+- [ ] `.env.example` gains every new variable with dev-safe defaults.
+
+### 3. Real-time stream to the browser
+- [ ] **SSE** at `GET /api/stream`. It's one-way (all we need), reconnects
+      automatically, and works through Cloudflare Tunnel. Send periodic
+      comment heartbeats so idle connections aren't dropped by the tunnel.
+- [ ] Auth is now simple: same-origin `EventSource` sends cookies, so the
+      earlier "headers vs. query-string token" problem goes away once auth is
+      cookie-based (§6).
+- [ ] Optional per-subscriber filtering (by device/target) so a phone
+      doesn't receive every live ping from every site.
+- [ ] Existing long-poll `/wait` routes and legacy `/api/samples*` stay as
+      they are.
+
+### 4. History passthrough
+- [ ] `HISTORY_API_URL` env var (MQTTPingTracker server, e.g.
+      `http://<host>:3002`). Proxy `GET /api/history/rollups` and
+      `/api/history/status-events` with the same query params. MQTTPingTracker's
+      API stays internal.
+
+### 5. Persistence
+- [ ] PGlite at `DB_PATH` (default `/data/gateway` in the container),
+      consistent with the rest of the family.
+- [ ] Tables: `push_subscriptions` (endpoint, keys, user, created/last-ok),
+      `alert_rules`, `alert_state` (current open alerts, so a restart doesn't
+      re-fire them), `labels` (client/location/device/target UUID → display
+      name, category, host-for-display), `topology` (target → parent target).
+- [ ] Labels and topology move here from "frontend-side" (MQTTPingTracker
+      PLAN.md) so every phone sees the same names. CRUD endpoints for the PWA's
+      settings screen. Note this in MQTTPingTracker's PLAN.md once built.
+
+### 6. Auth (required before the tunnel goes live)
+- [ ] Same origin means the session can be a cookie, which covers page
+      loads, `fetch`, `EventSource` and the service worker. Pick one:
+      - **Cloudflare Access** in front of the tunnel (recommended first
+        try). It handles identity at the edge, with no login code here. The
+        gateway also verifies the `Cf-Access-Jwt-Assertion` header against
+        the team's public keys, so a request that bypasses the tunnel is
+        still rejected. The JWT's email gives a user identity for push
+        subscriptions and future per-user preferences. **Test on iOS
+        early:** an installed iOS PWA has its own cookie store, and an
+        expired Access session redirects to a login page inside the
+        standalone app. Set a long Access session duration for this app.
+      - **App-level login** (fallback if Access fights the installed PWA): a
+        device token is issued from an admin endpoint/CLI and entered once on
+        the setup screen. The gateway exchanges it for an `HttpOnly`,
+        `Secure`, `SameSite=Strict` session cookie.
+- [ ] Remove the current wide-open `cors()` from `src/server.js`. Nothing
+      legitimate calls the API cross-origin any more, since dev uses the Vite
+      proxy. Add a `CORS_ORIGINS` allow-list only if a real cross-origin
+      client appears later.
+- [ ] Decide whether `/api/docs` stays reachable in production (behind auth)
+      or is dev-only.
+- [ ] Rate-limit auth failures (app-level option only).
+- [ ] Web Push delivery doesn't pass through Access (the push service
+      delivers it to the phone directly), so notifications keep arriving
+      when the session has expired. Opening one may still require logging in.
+
+### 7. Alert engine
+- [ ] Pure module (`src/alerts.js`): consumes parsed `status` / `live` /
+      `rollup` events plus rules, and emits `open` / `resolve` transitions. Unit
+      tested with no broker, like `cache.js`.
+- [ ] Initial rules: device offline (status/LWT) for ≥ N min; target loss
+      ≥ X% over a window, or ≥ N consecutive failed live pings; latency
+      above a threshold (optional).
+- [ ] Debounce and hysteresis so flapping doesn't spam phones; always send a
+      "recovered" notice.
+- [ ] Topology suppression: if a parent target is down, suppress child
+      alerts and attribute to the parent (this is what the topology graph is
+      for).
+- [ ] Restart safety: on reconnect, retained `status` repopulates device state.
+      Persisted `alert_state` prevents duplicate pushes.
+
+### 8. Web Push
+- [ ] `web-push` package; VAPID keypair in `.env` (`VAPID_PUBLIC_KEY`,
+      `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT=mailto:…`), plus a
+      `npm run vapid:generate` script.
+- [ ] Endpoints: `GET /api/push/vapid-public-key`,
+      `POST /api/push/subscribe`, `DELETE /api/push/subscribe`,
+      `POST /api/push/test` (sends a test notification to the caller).
+- [ ] Delete subscriptions on 404/410 from the push service.
+- [ ] Payload: short title/body, a `tag` per alert so a later update replaces
+      the earlier notification, and a same-origin deep link path (e.g.
+      `/alerts/<id>`), which the SPA fallback (§1b) serves.
+- [ ] Push subscriptions are tied to the origin. Moving the app to another
+      hostname later means every phone has to subscribe again, so settle
+      `pwa.biztechro.com` before inviting real users.
+- [ ] iOS: push only reaches PWAs installed to the Home Screen (iOS 16.4+).
+      Nothing to do server-side, but keep payloads small.
+
+### 9. Docs & housekeeping
+- [x] Update README (routes table, Docker usage, local dev profile) and
+      CLAUDE.md "Status" as pieces land.
+- [x] `.claude/settings.json` allow-paths still point at
+      `/home/patrick/Documents/Github/MQTTPingTracker` and `.../BTPingAPI`;
+      the repos now live under `.../Github/BT/`. Fix those paths.
+- [x] Move the PWA notes into `web/` (`CLAUDE.md`, `TODO.md`, `README.md`),
+      updated for same-origin hosting. The old `../MQTTPingTrackerWeb`
+      folder can be deleted.
+- [ ] README: document the `web/` layout, and how to run the app in dev
+      (Vite proxy) and in prod (Docker).
+
+## Open questions
+
+- Cloudflare Access vs. app-level login: settle it after testing Access in an
+  installed iOS PWA (§6).
+- Per-user alert preferences (which clients/sites each phone cares about),
+  or one shared alert set for everyone at first?

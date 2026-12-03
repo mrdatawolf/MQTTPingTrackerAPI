@@ -1,10 +1,10 @@
 {
   "permissions": {
     "allow": [
-      "Read(//home/patrick/Documents/Github/MQTTPingTracker/**)",
+      "Read(//home/patrick/Documents/Github/BT/MQTTPingTracker/**)",
       "Bash(npm test)",
       "Bash(npm install)",
-      "Read(//home/patrick/Documents/Github/BTPingAPI/server/**)"
+      "Read(//home/patrick/Documents/Github/BT/BTPingAPI/server/**)"
     ]
   }
 }
