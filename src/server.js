@@ -3,6 +3,8 @@ import cors from 'cors';
 import swaggerJsdoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
 import { fileURLToPath } from 'node:url';
+import { mountWebApp } from './webApp.js';
+import { parseSettingsPatch } from './health.js';
 
 // The only file that speaks HTTP. Routes are thin wrappers around the
 // mqttApi promises from mqttClient.js — no cache/broker access happens here.
@@ -44,6 +46,35 @@ const swaggerSpec = swaggerJsdoc({
             receivedAt: { type: 'string', format: 'date-time' },
           },
         },
+        CheckHealth: {
+          type: 'object',
+          description: 'A check\'s colour, decided by the gateway (PLAN.md §7a).',
+          properties: {
+            clientId: { type: 'string' },
+            locationId: { type: 'string' },
+            deviceId: { type: 'string' },
+            targetId: { type: 'string' },
+            type: { type: 'string', enum: ['ping'] },
+            state: { type: 'string', enum: ['green', 'yellow', 'red', 'unknown'] },
+            reason: { type: 'string', nullable: true, enum: ['failed', 'slow', 'no-data', 'device-offline', null] },
+            misses: { type: 'integer', description: 'Consecutive misses, including overdue results' },
+            since: { type: 'string', format: 'date-time', description: 'When it entered this state' },
+            intervalMs: { type: 'integer' },
+            lastResult: { type: 'object', nullable: true },
+            lastSeenAt: { type: 'string', format: 'date-time' },
+            checkedAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        HealthSettings: {
+          type: 'object',
+          properties: {
+            latencyMs: { type: 'integer', description: 'A ping slower than this counts as a miss' },
+            yellowAfter: { type: 'integer' },
+            redAfter: { type: 'integer' },
+            pingIntervalMs: { type: 'integer' },
+            staleFactor: { type: 'integer' },
+          },
+        },
         LiveSample: {
           allOf: [
             { $ref: '#/components/schemas/Sample' },
@@ -73,7 +104,9 @@ function getTimeoutMs(value) {
     : DEFAULT_WAIT_MS;
 }
 
-export function createApp(mqttApi) {
+// options.webRoot: directory holding the built PWA (web/dist). Unset means
+// API only, which is how bare-Node dev and the unit tests run.
+export function createApp(mqttApi, { webRoot } = {}) {
   const app = express();
   app.use(cors());
 
@@ -381,7 +414,98 @@ export function createApp(mqttApi) {
     }
   });
 
+  /**
+   * @openapi
+   * /api/checks:
+   *   get:
+   *     summary: List every check's current colour (green/yellow/red/unknown)
+   *     responses:
+   *       200:
+   *         description: Array of check health records
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: array
+   *               items: { $ref: '#/components/schemas/CheckHealth' }
+   */
+  app.get('/api/checks', async (_req, res) => {
+    res.json(await mqttApi.getAllCheckHealth());
+  });
+
+  /**
+   * @openapi
+   * /api/checks/{deviceId}/{targetId}:
+   *   get:
+   *     summary: Get one check's current colour
+   *     parameters:
+   *       - { name: deviceId, in: path, required: true, schema: { type: string } }
+   *       - { name: targetId, in: path, required: true, schema: { type: string } }
+   *     responses:
+   *       200:
+   *         description: The check's health record
+   *         content:
+   *           application/json:
+   *             schema: { $ref: '#/components/schemas/CheckHealth' }
+   *       404: { description: No result has been seen for this check }
+   */
+  app.get('/api/checks/:deviceId/:targetId', async (req, res) => {
+    const check = await mqttApi.getCheckHealth(req.params.deviceId, req.params.targetId);
+    if (!check) {
+      res.status(404).json({ error: 'No result seen for this check' });
+      return;
+    }
+    res.json(check);
+  });
+
+  /**
+   * @openapi
+   * /api/settings:
+   *   get:
+   *     summary: Get the health settings (latency limit and miss thresholds)
+   *     responses:
+   *       200:
+   *         description: Current settings
+   *         content:
+   *           application/json:
+   *             schema: { $ref: '#/components/schemas/HealthSettings' }
+   *   put:
+   *     summary: Change the latency limit. Applies from each check's next result.
+   *     description: Held in memory until persistence (PLAN.md §5) lands; a restart reverts to HEALTH_LATENCY_MS.
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             required: [latencyMs]
+   *             properties:
+   *               latencyMs: { type: integer, minimum: 10, maximum: 10000 }
+   *     responses:
+   *       200:
+   *         description: The updated settings
+   *         content:
+   *           application/json:
+   *             schema: { $ref: '#/components/schemas/HealthSettings' }
+   *       400: { description: Invalid value }
+   */
+  app.get('/api/settings', async (_req, res) => {
+    res.json(await mqttApi.getHealthSettings());
+  });
+
+  app.put('/api/settings', express.json({ limit: '1kb' }), async (req, res) => {
+    const { patch, error } = parseSettingsPatch(req.body);
+    if (error) {
+      res.status(400).json({ error });
+      return;
+    }
+    res.json(await mqttApi.updateHealthSettings(patch));
+  });
+
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+
+  // Must stay last before the error handler: it claims every path not
+  // matched above (JSON 404 under /api, the app shell everywhere else).
+  mountWebApp(app, webRoot);
 
   // Express 5 forwards rejected promises from the async handlers above here.
   app.use((err, _req, res, _next) => {

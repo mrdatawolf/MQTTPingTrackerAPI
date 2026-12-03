@@ -1,0 +1,49 @@
+# TrueNAS SCALE: Apps → Discover Apps → ⋮ → Install via YAML. Paste this,
+# then replace every <...> placeholder in the TrueNAS editor. Real values
+# (broker address, password) live only on the NAS; never commit them here.
+#
+# Pulls the public image GitHub Actions publishes (.github/workflows/image.yml).
+# No registry login needed. This repo is public: anything committed, including
+# this file, is world-readable.
+#
+# Unlike compose.yaml there's no build and no .env: everything is inline.
+
+services:
+  gateway:
+    image: ghcr.io/mrdatawolf/mqttpingtrackerapi:latest
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      MQTT_HOST: <broker host or IP>
+      MQTT_PORT: "1883"
+      MQTT_USERNAME: <broker username, or empty>
+      MQTT_PASSWORD: <broker password, or empty>
+      # Unique per running copy: two clients with one id keep kicking each
+      # other off the broker.
+      MQTT_CLIENT_ID: mqttpingtrackerapi-truenas
+      HEALTH_LATENCY_MS: "500"
+      HEALTH_YELLOW_AFTER: "1"
+      HEALTH_RED_AFTER: "2"
+      HEALTH_PING_INTERVAL_MS: "5000"
+    ports:
+      # LAN access for testing: http://<truenas-ip>:3003. There's no login
+      # yet (PLAN.md §6), so don't forward this port on the router. The
+      # Cloudflare Tunnel, once added, doesn't need it at all.
+      - "3003:3003"
+    volumes:
+      - gateway-data:/data
+
+  # Add after auth exists (PLAN.md §6). Point the tunnel's public hostname at
+  # http://gateway:3003.
+  # cloudflared:
+  #   image: cloudflare/cloudflared:latest
+  #   restart: unless-stopped
+  #   command: tunnel --no-autoupdate run
+  #   environment:
+  #     TUNNEL_TOKEN: <token from the Cloudflare dashboard>
+  #   depends_on:
+  #     gateway:
+  #       condition: service_healthy
+
+volumes:
+  gateway-data:

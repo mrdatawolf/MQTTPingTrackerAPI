@@ -1,0 +1,42 @@
+# Local dev/test overlay (PLAN.md §2): a throwaway Mosquitto plus the traffic
+# simulator, with the gateway pointed at them instead of the real broker.
+#
+#   docker compose -f compose.yaml -f compose.dev.yaml up --build
+#
+# App + API:       http://localhost:3003
+# Simulator:       http://localhost:3004  (GET for state/usage, POST to force scenarios)
+# Dev broker:      localhost:1884         (point a real agent here for realistic data)
+
+services:
+  gateway:
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_CLIENT_ID: mqttpingtrackerapi-dev
+      # The dev broker is anonymous; don't send the real broker's login to it.
+      MQTT_USERNAME: ""
+      MQTT_PASSWORD: ""
+    depends_on:
+      - mosquitto
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./dev/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    ports:
+      - "127.0.0.1:${DEV_MQTT_PORT:-1884}:1883"
+
+  simulator:
+    build: .
+    command: ["node", "sim/index.js"]
+    environment:
+      SIM_MQTT_HOST: mosquitto
+      SIM_MQTT_PORT: "1883"
+      SIM_CONTROL_PORT: "3004"
+      SIM_PING_INTERVAL_MS: ${SIM_PING_INTERVAL_MS:-5000}
+    healthcheck:
+      disable: true
+    ports:
+      - "127.0.0.1:${SIM_CONTROL_PORT:-3004}:3004"
+    depends_on:
+      - mosquitto

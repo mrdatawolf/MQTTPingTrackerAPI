@@ -1,6 +1,7 @@
 # web/ — PWA TODO
 
-Status: project started 2026-12-03; no code yet. Merged into the gateway repo
+Status: project started 2026-12-03. Scaffold built (Vite + vite-plugin-pwa,
+custom service worker, a placeholder device list); the real UI isn't. Merged into the gateway repo
 the same day (previously the separate `MQTTPingTrackerWeb` repo, planned
 for GitHub Pages).
 
@@ -33,23 +34,25 @@ phone ──HTTPS──▶ pwa.biztechro.com (Cloudflare Tunnel)
 ## TODO
 
 ### 1. Scaffold
-- [ ] Pick tooling. Proposed: **Vite + vanilla JS** (small modules, matching the
+- [x] Pick tooling: **Vite + vanilla JS** (small modules, matching the
       family's no-framework style), and `vite-plugin-pwa` for the manifest and
       service worker. Revisit if the UI outgrows vanilla.
-- [ ] `web/package.json` (separate from the gateway's), Node ≥22,
+- [x] `web/package.json` (separate from the gateway's), Node ≥22,
       `npm test` via `node --test` for pure modules (formatting, state
-      reducers, alert-to-toast mapping). Consider a root `npm run test:web`
-      or similar so one command runs both suites.
-- [ ] Vite `base: '/'`. Manifest `scope: '/'` and `start_url: '/'`.
+      reducers, alert-to-toast mapping). Root `npm test` picks up
+      `web/test/*.test.js` too, so one command runs both suites.
+- [x] Vite `base: '/'`. Manifest `scope: '/'` and `start_url: '/'`.
 - [ ] App icons (192/512 + maskable) and `manifest.webmanifest`
       (`display: standalone`, theme color).
-- [ ] Service worker (Workbox via `vite-plugin-pwa`): `navigateFallback`
+- [x] Service worker (Workbox via `vite-plugin-pwa`, `injectManifest`
+      strategy so push handlers can go in `src/sw.js`): `navigateFallback`
       to `index.html` with `navigateFallbackDenylist: [/^\/api\//]`. No
       runtime caching of `/api/stream`. See gateway PLAN §1b.
 
 ### 2. Local dev version (for testing)
-- [ ] `npm run dev` in `web/`: Vite dev server on `http://localhost:5173`,
-      with `server.proxy` sending `/api` to `http://localhost:3003`. The
+- [x] `npm run dev` in `web/`: Vite dev server on `http://localhost:5173`,
+      with `server.proxy` sending `/api` to `http://localhost:3003`
+      (`GATEWAY_URL=` to override). The
       browser sees one origin, as in production, so no CORS. Service
       workers and push work on `localhost` without HTTPS (secure-context
       exception), so desktop Chrome/Edge can test the full flow, push

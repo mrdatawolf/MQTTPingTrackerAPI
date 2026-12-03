@@ -11,7 +11,10 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "sim": "node sim/index.js",
+    "stack": "docker compose up --build",
+    "stack:dev": "docker compose -f compose.yaml -f compose.dev.yaml up --build"
   },
   "dependencies": {
     "cors": "^2.8.6",

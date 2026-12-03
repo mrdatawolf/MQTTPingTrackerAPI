@@ -6,10 +6,11 @@ const config = loadConfig();
 const mqttApi = createMqttClient(config);
 await mqttApi.ready();
 
-const app = createApp(mqttApi);
+const app = createApp(mqttApi, { webRoot: config.webRoot });
 const server = app.listen(config.apiPort, config.host, () => {
   console.log(`[MQTTAPI] listening on http://${config.host}:${config.apiPort}`);
   console.log(`[MQTTAPI] docs at http://${config.host}:${config.apiPort}/api/docs`);
+  console.log(config.webRoot ? `[MQTTAPI] serving PWA from ${config.webRoot}` : '[MQTTAPI] WEB_ROOT unset: API only');
 });
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;

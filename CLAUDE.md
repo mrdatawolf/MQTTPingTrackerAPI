@@ -65,10 +65,15 @@ next to each route via `swagger-jsdoc`, served at `/api/docs` through
 `swagger-ui-express` — same interactive-docs pattern as `../BTPingAPI`, except
 the spec is derived from the route code instead of hand-maintained separately.
 
-PWA gateway work is currently in the design/implementation planning phase.
-Docker Compose, the local dev Mosquitto/simulator stack, SSE/WebSocket live
-streaming, history proxying, PGlite persistence, auth/CORS, alerting, and Web
-Push are tracked in `PLAN.md`; they are not yet implemented.
+PWA gateway work (PLAN.md) is under way. Done: same-origin serving of the
+built app (`src/webApp.js`), the `web/` scaffold, the dev simulator (`sim/`),
+and the Dockerfile/compose files (built and verified 2026-12-03 with the
+dev overlay: gateway healthy, PWA/API/docs served, sim data flowing end to
+end, clean SIGTERM shutdown. The real-broker and tunnel profiles are untested). Not yet implemented: SSE live
+stream, history proxying, PGlite persistence, auth, alerting, Web Push.
+
+Never point the simulator (`npm run sim`) at the real broker: it publishes
+fake devices that MQTTPingTracker would ingest as real data.
 
 **Not built yet:** no WebSocket layer (the long-poll `/wait` route covers the
 common case for now). See README.md's "Not built yet" section for the rest

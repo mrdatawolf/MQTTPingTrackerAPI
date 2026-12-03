@@ -1,0 +1,50 @@
+# Gateway stack. See PLAN.md §1 and README "Docker".
+#
+#   docker compose up -d --build                       gateway only, real broker
+#   docker compose --profile tunnel up -d --build      + Cloudflare Tunnel
+#   docker compose -f compose.yaml -f compose.dev.yaml up --build
+#                                                      + throwaway broker + simulator
+#
+# Variables in ${...} below are read from .env by compose itself.
+
+name: mqttpingtracker-gateway
+
+services:
+  gateway:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Pinned so bare-Node values in .env (ports, WEB_ROOT=./web/dist, ...)
+      # don't apply inside the container.
+      APIPORT: "3003"
+      HOST: 0.0.0.0
+      WEB_ROOT: /app/public
+      DB_PATH: /data/gateway
+    extra_hosts:
+      # Lets MQTT_HOST=host.docker.internal reach a broker on the Docker host.
+      - host.docker.internal:host-gateway
+    ports:
+      # Localhost-only by default. The tunnel reaches the gateway over the
+      # compose network and doesn't need this port at all.
+      - "${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-3003}:3003"
+    volumes:
+      - gateway-data:/data
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      # From the Cloudflare dashboard. The tunnel's public hostname
+      # (pwa.biztechro.com) should point at http://gateway:3003.
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+volumes:
+  gateway-data:

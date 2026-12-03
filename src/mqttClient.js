@@ -1,16 +1,26 @@
 import mqtt from 'mqtt';
 import { parseTopic } from './topic.js';
 import { createCache } from './cache.js';
+import { createHealth } from './health.js';
 
 // Connects to the MQTTPingTracker broker, subscribes to live/rollup/status,
 // and feeds every message into an in-memory cache — exposing reads as
 // promises. This is the only place that touches the network; topic parsing
 // and state live in topic.js/cache.js so they can be unit-tested without a
 // broker running.
+function logTransitions(transitions) {
+  for (const t of transitions) {
+    console.log(`[MQTTAPI] ${t.deviceId}/${t.targetId}: ${t.from} -> ${t.state}${t.reason ? ` (${t.reason})` : ''}`);
+  }
+}
+
 export function createMqttClient(config) {
   const cache = createCache();
+  const health = createHealth(config.health);
   const client = mqtt.connect(`mqtt://${config.mqttHost}:${config.mqttPort}`, {
     clientId: config.mqttClientId,
+    username: config.mqttUsername,
+    password: config.mqttPassword,
     clean: true,
     reconnectPeriod: 5_000,
   });
@@ -42,7 +52,14 @@ export function createMqttClient(config) {
       return;
     }
     cache.ingest(parsed, data);
+    logTransitions(health.ingest(parsed, data));
   });
+
+  // Catches checks whose results stopped arriving. Transitions are only
+  // logged for now; the SSE stream and alert engine (PLAN.md §3, §7) will
+  // consume them.
+  const ticker = setInterval(() => logTransitions(health.tick()), 1_000);
+  ticker.unref();
 
   return {
     client,
@@ -58,6 +75,13 @@ export function createMqttClient(config) {
     waitForNextLive: cache.waitForNextLive,
     waitForNextRollup: cache.waitForNextRollup,
     waitForNext: cache.waitForNext,
-    close: () => new Promise((resolve) => client.end(false, {}, resolve)),
+    getAllCheckHealth: () => Promise.resolve(health.list()),
+    getCheckHealth: (deviceId, targetId) => Promise.resolve(health.get(deviceId, targetId)),
+    getHealthSettings: () => Promise.resolve(health.getSettings()),
+    updateHealthSettings: (patch) => Promise.resolve(health.updateSettings(patch)),
+    close: () => {
+      clearInterval(ticker);
+      return new Promise((resolve) => client.end(false, {}, resolve));
+    },
   };
 }

@@ -43,6 +43,9 @@ See `MQTTPingTracker/PLAN.md` for the authoritative data model if these drift.
 - `src/cache.js` — pure in-memory latest-state store (devices, live pings, and
   rollups),
   fed by parsed messages. No network code — this is what's unit-tested.
+- `src/health.js` — pure per-check colour logic (green/yellow/red/unknown
+  from consecutive misses; PLAN.md §7a). No timers or I/O; `mqttClient.js`
+  feeds it and ticks it once a second.
 - `src/mqttClient.js` — the only file that touches the MQTT connection:
   connects, subscribes, feeds `cache.js` from `client.on('message', ...)`,
   and exposes the cache's reads as promises plus `waitForNext` for "block
@@ -53,8 +56,18 @@ See `MQTTPingTracker/PLAN.md` for the authoritative data model if these drift.
   each route (via `swagger-jsdoc`), so the docs can't drift from the routes.
 - `src/index.js` — entrypoint: loads config, connects to MQTT, starts the
   HTTP server once `mqttApi.ready()` resolves.
+- `src/webApp.js` — serves the built PWA from the same origin: static files
+  with cache rules (hashed `assets/` immutable, everything else `no-cache`),
+  `index.html` for page paths, and a JSON 404 for unknown `/api/*` paths.
 - `src/config.js` — `.env` loader (`MQTT_HOST`, `MQTT_PORT`,
-  `MQTT_CLIENT_ID`, `APIPORT`, `HOST`).
+  `MQTT_CLIENT_ID`, `APIPORT`, `HOST`, `WEB_ROOT`, `HEALTH_*`).
+- `web/` — the PWA (Vite + vanilla JS), with its own `package.json`. See
+  [web/TODO.md](web/TODO.md).
+- `sim/` — dev-only traffic simulator: fake devices publishing
+  `status`/`live`/`rollup`, with an HTTP control port to force outages.
+  `model.js`/`commands.js` are pure; `index.js` is the wiring.
+- `Dockerfile`, `compose.yaml`, `compose.dev.yaml`, `dev/` — container
+  packaging (see "Docker" below).
 
 ## Running it
 
@@ -65,10 +78,87 @@ npm start        # or: npm run dev  (restarts on file change)
 - HTTP API: `http://<HOST>:<APIPORT>` (defaults to `0.0.0.0:3003`)
 - Interactive docs: `http://<HOST>:<APIPORT>/api/docs`
 
-Docker Compose packaging and the throwaway Mosquitto/simulator dev profile
-are planned in `PLAN.md` sections 1-2 and are not built yet. Until then,
-run the Node process directly against a broker and use `.env.example` as the
-configuration template.
+Copy `.env.example` to `.env` first. To also serve a built app from the
+bare-Node process, run `npm run build` in `web/` and set
+`WEB_ROOT=./web/dist`.
+
+### Working on the PWA
+
+```
+npm run dev                   # gateway (API) on :3003, against MQTT_HOST
+cd web && npm install && npm run dev    # app on http://localhost:5173
+```
+
+Vite proxies `/api` to `http://localhost:3003` (override with
+`GATEWAY_URL=...`), so the browser sees one origin, as in production.
+
+### Simulator without Docker
+
+`npm run sim` publishes fake traffic to `SIM_MQTT_HOST:SIM_MQTT_PORT`
+(default `localhost:1883`). **Only point it at a throwaway broker**, never
+the real one: it would add fake devices to real data.
+
+## Docker
+
+```
+npm run stack:dev    # throwaway broker + simulator + gateway (app and API)
+npm run stack        # gateway against the real broker in .env
+docker compose --profile tunnel up -d --build   # + Cloudflare Tunnel
+```
+
+- One image: the Dockerfile builds `web/` and the gateway serves it at `/`,
+  with the API under `/api`. `restart: unless-stopped`; database volume at
+  `/data`.
+- The gateway is published on `127.0.0.1:3003` by default
+  (`GATEWAY_BIND`/`GATEWAY_PORT` in `.env`).
+- Inside the container `localhost` is the container. Use the broker's real
+  address, or `MQTT_HOST=host.docker.internal` for a broker on the Docker
+  host.
+- **Dev overlay** (`compose.dev.yaml`): Mosquitto on `localhost:1884`, the
+  simulator's control API on `http://localhost:3004`, and the gateway wired
+  to the dev broker. Force scenarios with plain POSTs (names from
+  `sim/fixture.js` or UUIDs):
+
+  ```
+  curl localhost:3004/                                         # state + usage
+  curl -XPOST localhost:3004/devices/hq-agent-1/offline
+  curl -XPOST localhost:3004/targets/hq-agent-1/ISP%20gateway/down   # or slow, flaky, normal
+  curl -XPOST localhost:3004/reset
+  ```
+
+  For realistic data, point a real MQTTPingTracker agent at
+  `localhost:1884`.
+- **Tunnel** (`--profile tunnel`): set `TUNNEL_TOKEN` in `.env` and point
+  the tunnel's public hostname at `http://gateway:3003`. Don't enable it
+  before auth exists (PLAN.md §6).
+
+## Deploying to TrueNAS SCALE
+
+The repo is **public**, so never commit real addresses, passwords or tokens:
+they go in the TrueNAS editor only.
+
+1. **Image.** Every push to `master` runs `.github/workflows/image.yml`:
+   tests, then builds the Dockerfile and publishes
+   `ghcr.io/mrdatawolf/mqttpingtrackerapi:latest` (plus `:sha-<short>`;
+   a `v1.2.3` tag also publishes `:1.2.3`). Watch it under the repo's
+   **Actions** tab.
+2. **Make the package public (once).** A new GHCR package can start out
+   private even from a public repo. After the first build: GitHub profile
+   → **Packages** → `mqttpingtrackerapi` → **Package settings** →
+   **Change visibility** → Public. Then
+   `docker pull ghcr.io/mrdatawolf/mqttpingtrackerapi:latest` works with no
+   login.
+3. **Install.** TrueNAS: **Apps → Discover Apps → ⋮ → Install via YAML**.
+   Paste [deploy/truenas.yaml](deploy/truenas.yaml) and fill in the
+   `<...>` placeholders (broker host, username, password).
+4. **Check.** `http://<truenas-ip>:3003/health`, then the app at
+   `http://<truenas-ip>:3003`.
+5. **Update.** Push to `master`, wait for the Actions run, then in TrueNAS
+   use the app's **Update** / redeploy (the file sets `pull_policy:
+   always`, so a redeploy pulls the new `latest`). To pin a version, use a
+   `:sha-…` or `:1.2.3` tag instead of `latest`.
+
+No login exists yet (PLAN.md §6): keep port 3003 LAN-only until it does.
 
 ## Routes
 
@@ -83,6 +173,10 @@ configuration template.
 | `GET /api/rollups` | Latest rollup for every device+target seen since startup |
 | `GET /api/rollups/:deviceId/:targetId` | Latest rollup for one device+target |
 | `GET /api/rollups/:deviceId/:targetId/wait?timeoutMs=` | Long-polls until the next rollup arrives |
+| `GET /api/checks` | Every check's colour as decided by the gateway: `green`, `yellow` (1 miss), `red` (2 misses), `unknown` (agent offline / no result yet) |
+| `GET /api/checks/:deviceId/:targetId` | One check's colour |
+| `GET /api/settings` | Health settings (latency limit, miss thresholds) |
+| `PUT /api/settings` | Change the latency limit: `{ "latencyMs": 300 }` (10–10000). In memory until persistence lands |
 | `GET /api/samples` | Legacy combined live/rollup view; last message wins |
 | `GET /api/samples/:deviceId/:targetId` | Legacy combined record for one device+target |
 | `GET /api/samples/:deviceId/:targetId/wait?timeoutMs=` | Legacy long-poll that resolves for either stream |
@@ -107,8 +201,9 @@ const devices = await mqttApi.getAllDeviceStatuses();
 
 ## Tests
 
-`npm test` runs the Node test suite, including pure topic/cache tests and
-HTTP route tests. Broker-independent tests require no live Mosquitto instance.
+`npm test` runs the Node test suite: pure topic/cache tests, HTTP route
+tests, app-serving tests, the simulator model, and `web/`'s pure-module
+tests. Broker-independent tests require no live Mosquitto instance.
 `mqttClient.js` remains a thin wire-up; if it grows real logic, pull that logic
 into `cache.js` or a new pure module first.
 

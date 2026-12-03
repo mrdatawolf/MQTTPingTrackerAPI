@@ -77,23 +77,30 @@ commits) is retired. Keeping `web/` dependencies separate from the gateway's
 ## TODO
 
 ### 1. Containerize
-- [ ] Multi-stage `Dockerfile`:
+Written 2026-12-03 but **not yet built or run**: Docker isn't installed on
+the dev machine. The app serving, simulator and Vite proxy were checked
+without Docker (in-process broker + bare Node).
+
+- [ ] First real `npm run stack:dev` / `docker compose build`. Check the
+      healthcheck, the non-root `/data` volume permissions, and the
+      simulator → Mosquitto → gateway path inside the compose network.
+- [x] Multi-stage `Dockerfile`:
       1. **web build stage**: `node:22-alpine`, copy `web/`,
          `npm ci && npm run build` → `web/dist/`.
       2. **runtime stage**: `node:22-alpine`, `npm ci --omit=dev` for the
          gateway, copy `dist/` to `/app/public`. Run as non-root.
          `HEALTHCHECK` on `/health`.
-- [ ] `.dockerignore`: `node_modules`, `web/node_modules`, `web/dist`,
+- [x] `.dockerignore`: `node_modules`, `web/node_modules`, `web/dist`,
       `.env`, `.git`, so local builds don't leak into the image.
-- [ ] `compose.yaml`: `gateway` service built from the repo root,
+- [x] `compose.yaml`: `gateway` service built from the repo root,
       `restart: unless-stopped` (this replaces the open "process supervisor"
       item in CLAUDE.md), a named volume at `/data` for the database, and
       `.env` via `env_file`.
-- [ ] Broker address inside the container: `MQTT_HOST=localhost` points at the
+- [x] Broker address inside the container: `MQTT_HOST=localhost` points at the
       container itself. Document `host.docker.internal` (with
       `extra_hosts: ["host.docker.internal:host-gateway"]` on Linux) or the
       broker's static IP.
-- [ ] `cloudflared` service under a compose **profile** (`--profile tunnel`),
+- [x] `cloudflared` service under a compose **profile** (`--profile tunnel`),
       configured with `TUNNEL_TOKEN` from `.env`. Off by default so local
       testing never exposes anything. Hostname: `pwa.biztechro.com`, serving
       both the app and the API (the user is setting up the tunnel after
@@ -101,50 +108,55 @@ commits) is retired. Keeping `web/` dependencies separate from the gateway's
       compose.
 
 ### 1b. Serving the PWA
-- [ ] `WEB_ROOT` env var (default `/app/public` in the container; unset in
+- [x] `WEB_ROOT` env var (default `/app/public` in the container; unset in
       bare-Node dev means "don't serve the app"). `express.static` on it,
       mounted **after** the `/api` and `/health` routes.
-- [ ] SPA fallback: any `GET` that isn't `/api/*` or `/health`, and accepts
+- [x] SPA fallback: any `GET` that isn't `/api/*` or `/health`, and accepts
       `text/html`, gets `index.html`. Unknown `/api/*` paths must still return
       a JSON 404, never the app shell.
-- [ ] Bare-Node option: set `WEB_ROOT=./web/dist` after `npm run build` in
+- [x] Bare-Node option: set `WEB_ROOT=./web/dist` after `npm run build` in
       `web/` to serve the built app without Docker.
-- [ ] Cache headers: `index.html`, `sw.js` (or whatever the service worker
+- [x] Cache headers: `index.html`, `sw.js` (or whatever the service worker
       file is called) and `manifest.webmanifest` get `Cache-Control: no-cache`.
       Hashed assets under `assets/` get
       `public, max-age=31536000, immutable`. Getting this wrong breaks the
       PWA's update flow.
-- [ ] Service worker scope is `/`, so it sees `/api` requests too. The PWA's
+- [x] Service worker scope is `/`, so it sees `/api` requests too. The PWA's
       navigation fallback must deny-list `/api/` (including `/api/docs`) and
       must never cache `/api/stream`. That work lives in the PWA repo, but
       note it here because the paths are defined here.
-- [ ] Keep all API routes under `/api` (already true except `/health`), so
+- [x] Keep all API routes under `/api` (already true except `/health`), so
       the app owns every other path.
 
 ### 2. Local dev / test stack
-- [ ] Keep `npm run dev` (bare Node, `--watch`) working against any broker,
+- [x] Keep `npm run dev` (bare Node, `--watch`) working against any broker,
       API only.
-- [ ] PWA development: `npm run dev` in `web/` starts Vite (`:5173`), which **proxies
+- [x] PWA development: `npm run dev` in `web/` starts Vite (`:5173`), which **proxies
       `/api` to `http://localhost:3003`**. The browser then sees one origin in
       dev too, so dev needs no CORS. This replaces the earlier
       `VITE_GATEWAY_URL` approach.
-- [ ] Full-stack check: `docker compose --profile dev up --build` builds the
-      real image (app + API) on `http://localhost:3003`. Service workers and
-      push work on `localhost` without HTTPS.
-- [ ] `--profile dev` in compose adds a throwaway **Mosquitto** container and a
-      **simulator** that publishes fake `status` / `live` / `rollup` traffic
-      for a few made-up devices and targets. Topic and payload shapes are copied from
-      `../MQTTPingTracker/PLAN.md`.
-- [ ] Simulator controls to force scenarios on demand (device goes offline
+- [x] Full-stack check: `npm run stack:dev` builds the real image (app +
+      API) on `http://localhost:3003`. Service workers and push work on
+      `localhost` without HTTPS.
+- [x] Dev stack is an **overlay file**, `compose.dev.yaml`, not a
+      `--profile dev`: a profile can add services but can't repoint the
+      gateway's `MQTT_HOST`, and an overlay can. It adds a throwaway
+      **Mosquitto** (`localhost:1884`) and a **simulator** (`sim/`) that
+      publishes fake `status` / `live` / `rollup` traffic for 3 made-up
+      devices and 8 targets (`sim/fixture.js`, fixed UUIDs). Payloads
+      match the real agent, including its LWT and rollup math.
+- [x] Simulator controls to force scenarios on demand (device goes offline
       via LWT-style status, target loss streak, recovery), so alerts and toasts
       can be tested without breaking a real network. Put the scenario logic
       in a pure module (repo convention) and keep the MQTT wiring thin.
-- [ ] Alternative for realistic data: point a real MQTTPingTracker agent at
+      → HTTP control on `:3004`: device offline/online, target
+      normal/slow/flaky/down, reset (see README "Docker").
+- [x] Alternative for realistic data: point a real MQTTPingTracker agent at
       the dev Mosquitto (`MQTT_HOST=localhost`, dev port).
 - [ ] Real-phone testing: one throwaway `cloudflared tunnel --url
       http://localhost:3003` against the compose stack, which serves both the
       app and the API. Write the exact steps in README once tried.
-- [ ] `.env.example` gains every new variable with dev-safe defaults.
+- [x] `.env.example` gains every new variable with dev-safe defaults.
 
 ### 3. Real-time stream to the browser
 - [ ] **SSE** at `GET /api/stream`. It's one-way (all we need), reconnects
@@ -201,6 +213,41 @@ commits) is retired. Keeping `web/` dependencies separate from the gateway's
 - [ ] Web Push delivery doesn't pass through Access (the push service
       delivers it to the phone directly), so notifications keep arriving
       when the session has expired. Opening one may still require logging in.
+
+### 7a. Check health state (decided 2026-12-03)
+The gateway, not the PWA, decides each check's colour, so the screen, every
+phone and the pushes all agree. The client only paints what it's given.
+- [x] Pure module (`src/health.js`), type-agnostic: per check, a
+      consecutive-miss counter → `green` / `yellow` (1 miss) / `red`
+      (2 misses) / `unknown`. One success returns it to green. Thresholds
+      are `.env` settings (`HEALTH_YELLOW_AFTER`, `HEALTH_RED_AFTER`).
+      Held in memory, not PGlite: after a restart everything is rebuilt
+      from the next results. `GET /api/checks[/:deviceId/:targetId]`.
+- [x] A **miss** is: a failed result, a result over the latency limit, or no
+      result within 2× that check's expected interval, plus one more miss
+      per further interval (so a stalled reporter can't stay green).
+- [x] Latency limit is **one global value** (decided 2026-12-03, not per
+      check): `HEALTH_LATENCY_MS` default 500, changed at runtime from the
+      PWA's slider via `PUT /api/settings`. Applies from each check's next
+      result.
+- [ ] Keep the latency setting across restarts: a `settings` table in §5.
+- [x] Device offline (status/LWT) → its checks show `unknown` (grey), not
+      red. After it comes back they stay `unknown` until a result arrives,
+      but the stale clock starts at the online status.
+- [ ] Ping interval is one setting (`HEALTH_PING_INTERVAL_MS`), so agents
+      configured with a different interval would be judged against the wrong
+      one. Infer per check from observed gaps if that ever happens.
+- [ ] Yellow never pushes. Red pushes only after it has held for a short
+      while (§7 debounce). Transitions are currently only logged; feed them
+      to SSE (§3) and the alert engine (§7).
+- [ ] **Later (not in the first PWA version):** BiztechMQTTServerFrameWork
+      checks, which publish to the same broker on
+      `{projectId}/{systemId}/checks/{checkId}` (retained). Add a per-type
+      evaluator for each, feeding the same counter: `icmp`/`tcp`
+      (`available`, `latencyMs`), `file_mtime`/`db_currency` (`ageSeconds`
+      vs. a max age the gateway stores; they publish no verdict) and
+      `dated_file_exists` (`ok`). Expected interval is the check's
+      `refreshMinutes`, so a 10-minute check takes ~20–30 min to go red.
 
 ### 7. Alert engine
 - [ ] Pure module (`src/alerts.js`): consumes parsed `status` / `live` /

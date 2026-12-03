@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f172a" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>MQTTPingTracker</title>
+  </head>
+  <body>
+    <header>
+      <h1>PingTracker</h1>
+      <span id="env-badge" class="badge"></span>
+    </header>
+    <main>
+      <p id="message">Loading…</p>
+      <h2>Checks</h2>
+      <ul id="checks"></ul>
+      <h2>Agents</h2>
+      <ul id="devices"></ul>
+      <h2>Settings</h2>
+      <label class="setting">
+        <span>Count a ping as missed when slower than <output id="latency-value">…</output> ms</span>
+        <input id="latency" type="range" min="50" max="2000" step="25" disabled />
+      </label>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
