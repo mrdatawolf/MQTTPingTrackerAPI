@@ -51,3 +51,10 @@ export function describeWatcher(w, now = Date.now()) {
   const why = WATCHER_REASONS[w.reason]?.(w, now) ?? w.reason;
   return `${w.name}: ignored, ${why}`;
 }
+
+// The card name: "Vance Office - Main gateway" → "Vance Office". The full
+// label still shows when the card is open.
+export function shortLabel(label) {
+  const full = String(label ?? '');
+  return full.split(' - ')[0].trim() || full;
+}

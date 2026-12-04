@@ -16,6 +16,10 @@ them into:
   - 🟡 **Yellow**: one check was missed. Probably a blip, worth watching.
   - 🔴 **Red**: checks keep failing. Something is likely down.
   - ⚪ **Unknown**: we haven't heard from that location's agent yet.
+
+  Each location is a small card showing its name in its colour. Tap a card
+  to open it and see what each watching server reports. Tap it again to
+  close it.
 - **Alerts on your phone.** Turn on "Alerts on this phone" in the app and
   you'll get a push notification when a location turns red, and the alert
   clears itself once the location has been green again for a while.

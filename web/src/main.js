@@ -1,5 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
-import { sortLocations, describeLocation, describeView, describeWatcher } from './locations.js';
+import { sortLocations, describeLocation, describeView, describeWatcher, shortLabel } from './locations.js';
 import { legacyIgnores, clearLegacyIgnores } from './ignores.js';
 import { setupPushControls } from './pushControls.js';
 import { timeAgo } from './format.js';
@@ -70,7 +70,11 @@ function ignoredText(ignored, now) {
   return `ignored ${timeAgo(ignored.ignoredAt, now)}${by}`;
 }
 
-// Colours come from the gateway (../PLAN.md §7b); this only paints them.
+const STATE_WORDS = { green: 'up', yellow: 'warning', red: 'down', unknown: 'unknown' };
+
+// A small card showing only the short name, coloured by state. Tapping it
+// opens it to full width with the details. Colours come from the gateway
+// (../PLAN.md §7b); this only paints them.
 function renderLocation(l, now) {
   const ignoredAt = l.ignored;
   const li = el('li', [ignoredAt && 'ignored-location', l.subjectId === focusId && 'highlight'].filter(Boolean).join(' ') || null);
@@ -78,12 +82,19 @@ function renderLocation(l, now) {
   const details = el('details');
   details.open = open.has(l.subjectId);
   details.addEventListener('toggle', () => (details.open ? open.add(l.subjectId) : open.delete(l.subjectId)));
-  const summary = el('summary', ignoredAt ? 'state-unknown' : `state-${l.state}`);
+  const summary = el('summary', ignoredAt ? 'tone-ignored' : `tone-${l.state}`);
+  summary.title = l.label;
+  // The colour alone carries the state, so screen readers get it as a word.
+  const stateWord = ignoredAt ? 'ignored' : STATE_WORDS[l.state] ?? l.state;
+  summary.append(
+    el('span', 'name name-short', shortLabel(l.label)),
+    el('span', 'name name-full', l.label),
+    el('span', 'sr-only', `, ${stateWord}`),
+  );
   const detail = ignoredAt ? `${describeLocation(l)} · ${ignoredText(ignoredAt, now)}` : describeLocation(l);
-  summary.append(el('span', 'name', l.label), el('span', 'detail', detail));
   const views = el('ul', 'views');
   views.append(...l.views.map((v) => el('li', v.ignored ? 'state-unknown ignored' : `state-${v.state}`, describeView(v, now))));
-  details.append(summary, views);
+  details.append(summary, el('p', 'detail', detail), views);
   const button = ignoreButton(l);
   if (button) details.append(button);
   li.append(details);

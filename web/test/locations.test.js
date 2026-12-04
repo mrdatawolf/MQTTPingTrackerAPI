@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sortLocations, describeLocation, describeView, describeWatcher } from '../src/locations.js';
+import { sortLocations, describeLocation, describeView, describeWatcher, shortLabel } from '../src/locations.js';
 
 const now = Date.parse('2026-12-03T12:00:00Z');
 
@@ -36,4 +36,13 @@ test('describeWatcher', () => {
     describeWatcher({ name: 'Vance', trusted: false, reason: 'no-heartbeat', lastHeartbeatAt: '2026-12-03T11:54:00Z', locations: 1 }, now),
     'Vance: ignored, no heartbeat since 6m ago',
   );
+});
+
+test('shortLabel drops " - " and everything after it', () => {
+  assert.equal(shortLabel('Vance Office - Main gateway'), 'Vance Office');
+  assert.equal(shortLabel('A - B - C'), 'A');
+  assert.equal(shortLabel('No dash here'), 'No dash here');
+  assert.equal(shortLabel('Hyphen-ated'), 'Hyphen-ated');
+  assert.equal(shortLabel(' - leading'), ' - leading');
+  assert.equal(shortLabel(undefined), '');
 });
