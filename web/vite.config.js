@@ -8,7 +8,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 const gateway = process.env.GATEWAY_URL || 'http://localhost:3003';
 const proxy = { '/api': { target: gateway } };
 
-import pkg from './package.json' with { type: 'json' };
+// The version shown in the app is the repo root's (the gateway's), not this
+// package's: one number to bump. The Dockerfile copies it in for the build.
+import pkg from '../package.json' with { type: 'json' };
 
 export default defineConfig({
   base: '/',

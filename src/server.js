@@ -5,6 +5,9 @@ import swaggerUi from 'swagger-ui-express';
 import { fileURLToPath } from 'node:url';
 import { mountWebApp } from './webApp.js';
 import { parseSettingsPatch } from './health.js';
+// Root package.json is the one version number: bump it there and both the
+// API docs and the PWA badge (web/vite.config.js) follow.
+import pkg from '../package.json' with { type: 'json' };
 
 // The only file that speaks HTTP. Routes are thin wrappers around the
 // mqttApi promises from mqttClient.js — no cache/broker access happens here.
@@ -17,7 +20,7 @@ const swaggerSpec = swaggerJsdoc({
     openapi: '3.0.0',
     info: {
       title: 'MQTTPingTrackerAPI',
-      version: '0.1.0',
+      version: pkg.version,
       description: 'Live ping and device-status data from the MQTTPingTracker broker, read over HTTP.',
     },
     components: {

@@ -3,10 +3,12 @@
 # built app from the same origin. See PLAN.md §1 and §1b.
 
 FROM node:26-alpine AS web
-WORKDIR /web
+WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
+# vite.config.js reads the app version from the root package.json.
+COPY package.json /build/package.json
 RUN npm run build
 
 FROM node:26-alpine AS runtime
@@ -17,7 +19,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY src/ ./src/
 # The dev simulator (compose.dev.yaml) reuses this image with another command.
 COPY sim/ ./sim/
-COPY --from=web /web/dist ./public
+COPY --from=web /build/web/dist ./public
 
 # Container-side defaults; compose.yaml pins these so a bare-Node .env can't
 # leak in through env_file.
