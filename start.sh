@@ -63,10 +63,12 @@ npm test || fail "Tests failed. See the output above for details."
 MQTT_HOST_VALUE=localhost
 MQTT_PORT_VALUE=1883
 PORT_VALUE=3003
+WEB_ROOT_VALUE=
 if [ -f .env ]; then
   ENV_MQTT_HOST=$(grep -E '^MQTT_HOST=' .env | tail -1 | cut -d= -f2- | tr -d '[:space:]')
   ENV_MQTT_PORT=$(grep -E '^MQTT_PORT=' .env | tail -1 | cut -d= -f2- | tr -d '[:space:]')
   ENV_PORT=$(grep -E '^APIPORT=' .env | tail -1 | cut -d= -f2- | tr -d '[:space:]')
+  WEB_ROOT_VALUE=$(grep -E '^WEB_ROOT=' .env | tail -1 | cut -d= -f2- | tr -d '[:space:]')
   [ -n "$ENV_MQTT_HOST" ] && MQTT_HOST_VALUE="$ENV_MQTT_HOST"
   [ -n "$ENV_MQTT_PORT" ] && MQTT_PORT_VALUE="$ENV_MQTT_PORT"
   [ -n "$ENV_PORT" ] && PORT_VALUE="$ENV_PORT"
@@ -81,8 +83,38 @@ if command -v timeout >/dev/null 2>&1; then
   fi
 fi
 
-if command -v lsof >/dev/null 2>&1 && lsof -ti:"$PORT_VALUE" -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "WARNING: port $PORT_VALUE already appears to be in use. The server may fail to start."
+# Rebuild the PWA when the server is set to serve web/dist, so the page
+# always matches the code (and the version in package.json). Any other
+# WEB_ROOT is served as-is.
+case "${WEB_ROOT_VALUE%/}" in
+  web/dist|./web/dist)
+    if [ ! -d web/node_modules ] || [ web/package-lock.json -nt web/node_modules/.package-lock.json ]; then
+      echo "Installing web dependencies (npm install in web/)..."
+      (cd web && npm install) || fail "npm install in web/ failed. See the output above for details."
+    fi
+    echo "Building the PWA (web/dist)..."
+    (cd web && npm run build) || fail "PWA build failed. See the output above for details."
+    ;;
+  "")
+    echo "WEB_ROOT is empty: serving the API only (set WEB_ROOT=web/dist in .env to serve the PWA)"
+    ;;
+esac
+
+# ss sees every listener, including Docker's root-owned docker-proxy (e.g. the
+# dev compose stack), which lsof run as a normal user does not.
+PORT_IN_USE=0
+if command -v ss >/dev/null 2>&1; then
+  ss -Hltn "sport = :$PORT_VALUE" 2>/dev/null | grep -q . && PORT_IN_USE=1
+elif command -v lsof >/dev/null 2>&1; then
+  lsof -ti:"$PORT_VALUE" -sTCP:LISTEN >/dev/null 2>&1 && PORT_IN_USE=1
+fi
+if [ "$PORT_IN_USE" -eq 1 ]; then
+  HINT=""
+  if command -v docker >/dev/null 2>&1; then
+    CONTAINER=$(docker ps --filter "publish=$PORT_VALUE" --format '{{.Names}}' 2>/dev/null | head -1)
+    [ -n "$CONTAINER" ] && HINT=" Docker container '$CONTAINER' holds it; for the dev stack run: docker compose -f compose.yaml -f compose.dev.yaml down"
+  fi
+  fail "port $PORT_VALUE is already in use, so the server can't start.$HINT"
 fi
 
 echo "== Starting MQTTPingTrackerAPI on port $PORT_VALUE =="
