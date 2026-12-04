@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Reads live ping data from the MQTTPingTracker broker and exposes it as promises for an HTTP/WS layer to sit on top of",
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "scripts": {
     "start": "node src/index.js",
@@ -18,9 +18,9 @@
   },
   "dependencies": {
     "cors": "^2.8.6",
-    "dotenv": "^17.4.2",
-    "express": "^5.2.1",
-    "mqtt": "^5.15.1",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "mqtt": "^5.17.0",
     "swagger-jsdoc": "^6.3.0",
     "swagger-ui-express": "^5.0.1"
   }

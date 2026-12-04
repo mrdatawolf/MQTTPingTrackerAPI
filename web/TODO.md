@@ -37,7 +37,7 @@ phone ──HTTPS──▶ pwa.biztechro.com (Cloudflare Tunnel)
 - [x] Pick tooling: **Vite + vanilla JS** (small modules, matching the
       family's no-framework style), and `vite-plugin-pwa` for the manifest and
       service worker. Revisit if the UI outgrows vanilla.
-- [x] `web/package.json` (separate from the gateway's), Node ≥22,
+- [x] `web/package.json` (separate from the gateway's), Node ≥26,
       `npm test` via `node --test` for pure modules (formatting, state
       reducers, alert-to-toast mapping). Root `npm test` picks up
       `web/test/*.test.js` too, so one command runs both suites.

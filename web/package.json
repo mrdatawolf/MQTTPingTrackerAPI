@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Installable PWA for MQTTPingTracker status and alerts, served by the gateway in the repo root",
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "scripts": {
     "dev": "vite",
