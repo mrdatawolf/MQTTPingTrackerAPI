@@ -6,11 +6,21 @@
     <meta name="theme-color" content="#0f172a" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <title>MQTTPingTracker</title>
+    <script>
+      // Set the theme before first paint (see src/theme.js, which owns it after load).
+      try {
+        var t = localStorage.getItem('theme');
+        if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = t;
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', t === 'dark' ? '#0f172a' : '#f8fafc');
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <header>
       <h1>PingTracker</h1>
       <span id="env-badge" class="badge"></span>
+      <button id="help-open" class="help-open" type="button" aria-haspopup="dialog">? Help</button>
     </header>
     <main>
       <p id="message">Loading…</p>
@@ -34,7 +44,24 @@
         <span>Count a ping as missed when slower than <output id="latency-value">…</output> ms</span>
         <input id="latency" type="range" min="50" max="2000" step="25" disabled />
       </label>
+      <fieldset class="setting theme-choice">
+        <legend>Display</legend>
+        <div class="segmented">
+          <label><input type="radio" name="theme" value="system" /><span>System</span></label>
+          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+          <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+        </div>
+      </fieldset>
     </main>
+    <dialog id="help" class="help" aria-labelledby="help-title">
+      <div class="help-panel">
+        <div class="help-bar">
+          <h2 id="help-title">Help</h2>
+          <button id="help-close" type="button" aria-label="Close help">✕</button>
+        </div>
+        <div id="help-body" class="help-body"></div>
+      </div>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

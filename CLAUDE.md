@@ -1,7 +1,7 @@
 # MQTTPingTrackerAPI
 
 Reads live ping data from the MQTTPingTracker MQTT broker and exposes it as
-promises, for an HTTP/WebSocket layer to build on top of. See **README.md**
+promises, for an HTTP/WebSocket layer to build on top of. See **DETAILS.md**
 for the full architecture rationale and the topic/payload table — this file
 is just working notes for picking the project back up.
 
@@ -25,13 +25,13 @@ the process-supervisor item below), PLAN.md is the newer decision.
 Sibling repo at `../MQTTPingTracker` (same parent directory as this one). Its
 agents publish to the broker this repo reads from, and its `PLAN.md` is the
 authoritative data model — if this repo's topic/payload documentation ever
-disagrees with that file, `PLAN.md` wins and README.md here needs updating.
+disagrees with that file, `PLAN.md` wins and DETAILS.md here needs updating.
 
 MQTTPingTracker's own server already subscribes to the same broker, but only
 for `rollup`/`status` (durable storage — see its ingest.js). This repo exists
 specifically to cover the `live` (ephemeral, never persisted) stream without
 adding that responsibility to the durable service. That split was a deliberate
-call, not an oversight — see README.md's "Why this exists as its own service."
+call, not an oversight — see DETAILS.md's "Why this exists as its own service."
 
 ## Conventions carried over from MQTTPingTracker
 
@@ -85,7 +85,7 @@ Never point the simulator (`npm run sim`) at the real broker: it publishes
 fake devices that MQTTPingTracker would ingest as real data.
 
 **Not built yet:** no WebSocket layer (the long-poll `/wait` route covers the
-common case for now). See README.md's "Not built yet" section for the rest
+common case for now). See DETAILS.md's "Not built yet" section for the rest
 (no per-tenant filtering, no gap-fill on reconnect).
 
 ## Before deploying anywhere

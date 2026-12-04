@@ -3,6 +3,8 @@ import { sortLocations, describeLocation, describeView, describeWatcher } from '
 import { legacyIgnores, clearLegacyIgnores } from './ignores.js';
 import { setupPushControls } from './pushControls.js';
 import { timeAgo } from './format.js';
+import { setupTheme } from './theme.js';
+import { setupHelp } from './help.js';
 import './style.css';
 
 // Scaffold only: proves the build → gateway → same-origin /api path works.
@@ -174,4 +176,11 @@ setupPushControls({
   test: document.getElementById('push-test'),
   disable: document.getElementById('push-disable'),
   dev: import.meta.env.DEV,
+});
+setupTheme({ inputs: document.querySelectorAll('input[name="theme"]') });
+setupHelp({
+  open: document.getElementById('help-open'),
+  dialog: document.getElementById('help'),
+  close: document.getElementById('help-close'),
+  body: document.getElementById('help-body'),
 });

@@ -10,7 +10,7 @@ this plan.
 ## Why this repo, and what changes
 
 This repo already exists to hold the MQTT connection on the frontend's
-behalf (see README "Why this exists as its own service"). The phone PWA needs
+behalf (see DETAILS.md "Why this exists as its own service"). The phone PWA needs
 exactly that, plus a few things a static site can't do. This repo is
 therefore growing from an "internal live-data API" into **the only backend
 the PWA talks to, and the server that delivers the PWA itself**:
@@ -150,12 +150,12 @@ without Docker (in-process broker + bare Node).
       can be tested without breaking a real network. Put the scenario logic
       in a pure module (repo convention) and keep the MQTT wiring thin.
       → HTTP control on `:3004`: device offline/online, target
-      normal/slow/flaky/down, reset (see README "Docker").
+      normal/slow/flaky/down, reset (see DETAILS.md "Docker").
 - [x] Alternative for realistic data: point a real MQTTPingTracker agent at
       the dev Mosquitto (`MQTT_HOST=localhost`, dev port).
 - [ ] Real-phone testing: one throwaway `cloudflared tunnel --url
       http://localhost:3003` against the compose stack, which serves both the
-      app and the API. Write the exact steps in README once tried.
+      app and the API. Write the exact steps in DETAILS.md once tried.
 - [x] `.env.example` gains every new variable with dev-safe defaults.
 
 ### 3. Real-time stream to the browser
@@ -357,7 +357,7 @@ on a real phone.
 - [x] Move the PWA notes into `web/` (`CLAUDE.md`, `TODO.md`, `README.md`),
       updated for same-origin hosting. The old `../MQTTPingTrackerWeb`
       folder can be deleted.
-- [ ] README: document the `web/` layout, and how to run the app in dev
+- [ ] DETAILS.md: document the `web/` layout, and how to run the app in dev
       (Vite proxy) and in prod (Docker).
 
 ## Open questions

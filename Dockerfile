@@ -9,6 +9,8 @@ RUN npm ci
 COPY web/ ./
 # vite.config.js reads the app version from the root package.json.
 COPY package.json /build/package.json
+# The in-app Help dialog bundles the root README (web/src/help.js).
+COPY README.md /build/README.md
 RUN npm run build
 
 FROM node:26-alpine AS runtime

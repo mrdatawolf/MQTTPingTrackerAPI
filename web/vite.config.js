@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite';
+import { defineConfig, searchForWorkspaceRoot } from 'vite';
+import { fileURLToPath } from 'node:url';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // The gateway serves this app and its API from one origin (../PLAN.md §1b).
@@ -15,7 +16,12 @@ import pkg from '../package.json' with { type: 'json' };
 export default defineConfig({
   base: '/',
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
-  server: { proxy },
+  server: {
+    proxy,
+    // The Help dialog bundles ../README.md (src/help.js). Allow just that
+    // file outside web/, not the whole repo (.env lives there).
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL('../README.md', import.meta.url))] },
+  },
   preview: { proxy },
   plugins: [
     VitePWA({

@@ -68,7 +68,7 @@ phone ──HTTPS──▶ pwa.biztechro.com (Cloudflare Tunnel)
 - [ ] Testing on a real phone: phones need HTTPS for install and push. Use
       one throwaway `cloudflared tunnel --url http://localhost:3003` against
       the compose stack, which serves both the app and the API. Write the
-      exact steps in the root README once tried.
+      exact steps in the root DETAILS.md once tried.
 - [ ] Dev-only "mock gateway" switch (canned data in the browser) for UI
       work with no backend running. Optional, but cheap.
 - [ ] A visible environment badge (DEV / PROD + build version) so testers
