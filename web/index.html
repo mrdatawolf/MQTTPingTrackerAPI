@@ -20,6 +20,15 @@
       <ul id="ignored"></ul>
       <h2>Watching servers</h2>
       <ul id="watchers"></ul>
+      <h2>Alerts on this phone</h2>
+      <section class="push">
+        <p id="push-status">Checking…</p>
+        <div class="buttons">
+          <button id="push-enable" type="button" hidden>Turn on alerts</button>
+          <button id="push-test" type="button" hidden>Send a test alert</button>
+          <button id="push-disable" type="button" hidden>Turn off</button>
+        </div>
+      </section>
       <h2>Settings</h2>
       <label class="setting">
         <span>Count a ping as missed when slower than <output id="latency-value">…</output> ms</span>

@@ -1,6 +1,7 @@
 import { registerSW } from 'virtual:pwa-register';
 import { sortLocations, describeLocation, describeView, describeWatcher } from './locations.js';
-import { loadIgnores, saveIgnores, addIgnore, removeIgnore, pruneIgnores } from './ignores.js';
+import { legacyIgnores, clearLegacyIgnores } from './ignores.js';
+import { setupPushControls } from './pushControls.js';
 import { timeAgo } from './format.js';
 import './style.css';
 
@@ -24,8 +25,9 @@ const message = document.getElementById('message');
 const latency = document.getElementById('latency');
 const latencyValue = document.getElementById('latency-value');
 const open = new Set(); // locations the user has expanded, kept across refreshes
-let ignores = loadIgnores(localStorage);
-let last = null; // last /api/connections response, to re-render after a click
+// A notification tap opens /?location=<id>: expand that one and scroll to it.
+let focusId = new URLSearchParams(location.search).get('location');
+if (focusId) open.add(focusId);
 
 async function getJson(url, init) {
   const res = await fetch(url, init);
@@ -40,31 +42,42 @@ function el(tag, className, text) {
   return node;
 }
 
-function setIgnores(next) {
-  ignores = next;
-  saveIgnores(localStorage, ignores);
-  if (last) render(last);
+// Ignores live on the gateway (../PLAN.md §7b): shared by every phone, and
+// they silence pushes. The gateway ends one when its location is green.
+async function setIgnored(subjectId, ignored) {
+  await fetch(`/api/ignores/${encodeURIComponent(subjectId)}`, { method: ignored ? 'PUT' : 'DELETE' });
 }
 
 function ignoreButton(l) {
-  const ignoredAt = ignores[l.subjectId];
-  if (!ignoredAt && l.state === 'green') return null;
-  const button = el('button', 'ignore', ignoredAt ? 'Stop ignoring' : "Ignore until it's back up");
+  if (!l.ignored && l.state === 'green') return null;
+  const button = el('button', 'ignore', l.ignored ? 'Stop ignoring' : "Ignore until it's back up");
   button.type = 'button';
-  button.addEventListener('click', () =>
-    setIgnores(ignoredAt ? removeIgnore(ignores, l.subjectId) : addIgnore(ignores, l.subjectId)));
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      await setIgnored(l.subjectId, !l.ignored);
+    } finally {
+      refresh();
+    }
+  });
   return button;
+}
+
+function ignoredText(ignored, now) {
+  const by = ignored.ignoredBy ? ` by ${ignored.ignoredBy}` : '';
+  return `ignored ${timeAgo(ignored.ignoredAt, now)}${by}`;
 }
 
 // Colours come from the gateway (../PLAN.md §7b); this only paints them.
 function renderLocation(l, now) {
-  const ignoredAt = ignores[l.subjectId];
-  const li = el('li', ignoredAt ? 'ignored-location' : null);
+  const ignoredAt = l.ignored;
+  const li = el('li', [ignoredAt && 'ignored-location', l.subjectId === focusId && 'highlight'].filter(Boolean).join(' ') || null);
+  li.dataset.subjectId = l.subjectId;
   const details = el('details');
   details.open = open.has(l.subjectId);
   details.addEventListener('toggle', () => (details.open ? open.add(l.subjectId) : open.delete(l.subjectId)));
   const summary = el('summary', ignoredAt ? 'state-unknown' : `state-${l.state}`);
-  const detail = ignoredAt ? `${describeLocation(l)} · ignored ${timeAgo(ignoredAt, now)}` : describeLocation(l);
+  const detail = ignoredAt ? `${describeLocation(l)} · ${ignoredText(ignoredAt, now)}` : describeLocation(l);
   summary.append(el('span', 'name', l.label), el('span', 'detail', detail));
   const views = el('ul', 'views');
   views.append(...l.views.map((v) => el('li', v.ignored ? 'state-unknown ignored' : `state-${v.state}`, describeView(v, now))));
@@ -77,26 +90,46 @@ function renderLocation(l, now) {
 
 function render({ locations, watchers }) {
   const now = Date.now();
-  const pruned = pruneIgnores(ignores, locations);
-  if (pruned.cleared.length) {
-    ignores = pruned.ignores;
-    saveIgnores(localStorage, ignores);
-  }
   const sorted = sortLocations(locations);
-  const watched = sorted.filter((l) => !ignores[l.subjectId]);
-  const ignored = sorted.filter((l) => ignores[l.subjectId]);
+  const watched = sorted.filter((l) => !l.ignored);
+  const ignored = sorted.filter((l) => l.ignored);
   message.textContent = locations.length ? '' : 'No locations seen yet.';
   locationList.replaceChildren(...watched.map((l) => renderLocation(l, now)));
   ignoredList.replaceChildren(...ignored.map((l) => renderLocation(l, now)));
   ignoredHeading.hidden = ignored.length === 0;
   watcherList.replaceChildren(...watchers.map((w) =>
     el('li', w.trusted ? 'state-green' : 'state-unknown', describeWatcher(w, now))));
+  scrollToFocus();
+}
+
+// Once, after the deep-linked location first shows up.
+function scrollToFocus() {
+  if (!focusId) return;
+  const target = document.querySelector(`li[data-subject-id="${CSS.escape(focusId)}"]`);
+  if (!target) return;
+  target.scrollIntoView({ block: 'center' });
+  history.replaceState(null, '', location.pathname);
+  setTimeout(() => {
+    focusId = null;
+    target.classList.remove('highlight');
+  }, 4_000);
+}
+
+// Hands this browser's old local ignore list to the gateway, once.
+async function moveLegacyIgnores() {
+  const ids = legacyIgnores(localStorage);
+  if (!ids.length) return;
+  try {
+    await Promise.all(ids.map((id) => setIgnored(id, true)));
+    clearLegacyIgnores(localStorage);
+  } catch {
+    // Kept for the next load.
+  }
 }
 
 async function refresh() {
   try {
-    last = await getJson('/api/connections');
-    render(last);
+    render(await getJson('/api/connections'));
   } catch (err) {
     message.textContent = `Can't reach the gateway (${err.message}).`;
   }
@@ -133,5 +166,12 @@ latency.addEventListener('change', async () => {
 });
 
 loadSettings();
-refresh();
+moveLegacyIgnores().then(refresh);
 setInterval(refresh, 5_000);
+setupPushControls({
+  status: document.getElementById('push-status'),
+  enable: document.getElementById('push-enable'),
+  test: document.getElementById('push-test'),
+  disable: document.getElementById('push-disable'),
+  dev: import.meta.env.DEV,
+});

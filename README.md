@@ -59,11 +59,24 @@ See `MQTTPingTracker/PLAN.md` for the authoritative data model if these drift.
   each route (via `swagger-jsdoc`), so the docs can't drift from the routes.
 - `src/index.js` — entrypoint: loads config, connects to MQTT, starts the
   HTTP server once `mqttApi.ready()` resolves.
+- `src/alerts.js` — pure alert engine: a red location opens an alert, green
+  held for `ALERT_RESOLVE_HOLD_MS` resolves it, shared ignores suppress it
+  (PLAN.md §7). `src/alerting.js` runs it every 5 s and stores/sends what it
+  decides.
+- `src/db.js` — the gateway's database (PGlite at `DB_PATH`): push
+  subscriptions, alerts, shared ignores, settings. All SQL lives here.
+- `src/push.js` — Web Push sender (`web-push`, VAPID). Off until the
+  `VAPID_*` keys are set.
+- `src/auth.js` — Cloudflare Access JWT check (PLAN.md §6). Off until
+  `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` are set.
+- `src/alertRoutes.js` — the `/api/push/*`, `/api/alerts` and
+  `/api/ignores` routes.
 - `src/webApp.js` — serves the built PWA from the same origin: static files
   with cache rules (hashed `assets/` immutable, everything else `no-cache`),
   `index.html` for page paths, and a JSON 404 for unknown `/api/*` paths.
-- `src/config.js` — `.env` loader (`MQTT_HOST`, `MQTT_PORT`,
-  `MQTT_CLIENT_ID`, `APIPORT`, `HOST`, `WEB_ROOT`, `HEALTH_*`).
+- `src/config.js` — `.env` loader (`MQTT_*`, `APIPORT`, `HOST`,
+  `WEB_ROOT`, `HEALTH_*`, `DB_PATH`, `VAPID_*`, `CF_ACCESS_*`,
+  `ALERT_RESOLVE_HOLD_MS`).
 - `web/` — the PWA (Vite + vanilla JS), with its own `package.json`. See
   [web/TODO.md](web/TODO.md).
 - `sim/` — dev-only traffic simulator: fake devices publishing
@@ -161,7 +174,16 @@ they go in the TrueNAS editor only.
    always`, so a redeploy pulls the new `latest`). To pin a version, use a
    `:sha-…` or `:1.2.3` tag instead of `latest`.
 
-No login exists yet (PLAN.md §6): keep port 3003 LAN-only until it does.
+**Alerts (Web Push).** Set `VAPID_SUBJECT` (a `mailto:` contact) in the
+TrueNAS YAML. The push keys are generated on first start and kept in the
+`gateway-data` volume with the alerts, subscriptions and ignores. Deleting
+that volume means every phone has to turn alerts on again.
+
+**Sign-in.** Cloudflare Access does the sign-in for `pwa.biztechro.com`.
+Setting `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` makes the gateway check
+Access's token on every request too, so the LAN port (3003) stops working
+without going through Access; leave them empty while you still test on the
+LAN. Until they're set, keep port 3003 LAN-only.
 
 ## Routes
 
@@ -180,14 +202,20 @@ No login exists yet (PLAN.md §6): keep port 3003 LAN-only until it does.
 | `GET /api/checks` | Every check's colour as decided by the gateway: `green`, `yellow` (1 miss), `red` (2 misses), `unknown` (agent offline / no result yet) |
 | `GET /api/checks/:deviceId/:targetId` | One check's colour |
 | `GET /api/settings` | Health settings (latency limit, miss thresholds) |
-| `PUT /api/settings` | Change the latency limit: `{ "latencyMs": 300 }` (10–10000). In memory until persistence lands |
+| `PUT /api/settings` | Change the latency limit: `{ "latencyMs": 300 }` (10–10000). Saved, so it survives a restart |
+| `GET /api/push/vapid-public-key` | Key the browser needs to subscribe to alerts (503 if push isn't configured) |
+| `POST /api/push/subscribe` | Register a browser's `PushSubscription` for alerts. `DELETE` with `{ endpoint }` removes it |
+| `POST /api/push/test` | Send a test notification to `{ endpoint }` |
+| `GET /api/alerts` | Open alerts and the 50 most recent |
+| `GET /api/ignores` | Locations ignored until back up (shared by every phone). `PUT`/`DELETE /api/ignores/:subjectId` to set/clear |
 | `GET /api/samples` | Legacy combined live/rollup view; last message wins |
 | `GET /api/samples/:deviceId/:targetId` | Legacy combined record for one device+target |
 | `GET /api/samples/:deviceId/:targetId/wait?timeoutMs=` | Legacy long-poll that resolves for either stream |
 | `GET /api/docs` | Interactive Swagger/OpenAPI documentation |
 
-All records in this service are in-memory latest-known values and reset when
-the process restarts. For persisted rollup history, use the sibling
+Live data, check colours and location colours are in-memory latest-known
+values and are rebuilt after a restart. Alerts, push subscriptions, ignores
+and the latency setting are kept in the database (`DB_PATH`). For persisted rollup history, use the sibling
 MQTTPingTracker server's `/api/rollups` endpoint.
 
 ## Usage sketch (embedding `mqttApi` directly)
@@ -206,8 +234,9 @@ const devices = await mqttApi.getAllDeviceStatuses();
 ## Tests
 
 `npm test` runs the Node test suite: pure topic/cache tests, HTTP route
-tests, app-serving tests, the simulator model, and `web/`'s pure-module
-tests. Broker-independent tests require no live Mosquitto instance.
+tests, app-serving tests, the simulator model, the alert engine, Web Push
+and the Access check (against an in-memory PGlite and a stub push sender),
+and `web/`'s pure-module tests. Broker-independent tests require no live Mosquitto instance.
 `mqttClient.js` remains a thin wire-up; if it grows real logic, pull that logic
 into `cache.js` or a new pure module first.
 

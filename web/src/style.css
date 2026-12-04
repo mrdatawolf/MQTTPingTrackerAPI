@@ -26,7 +26,12 @@ summary .detail { color: #94a3b8; font-size: .875rem; font-weight: 400; }
 .views li { border: 0; padding: .2rem 0; font-size: .875rem; color: #cbd5e1; }
 .ignored { color: #64748b; }
 .ignored-location summary .name { color: #94a3b8; }
-button.ignore {
-  margin: .5rem 0 .25rem 1.25rem; padding: .4rem .75rem; border-radius: .375rem;
+button {
+  padding: .4rem .75rem; border-radius: .375rem;
   border: 1px solid #334155; background: #1e293b; color: #e2e8f0; font: inherit; font-size: .875rem;
 }
+button:disabled { opacity: .5; }
+button.ignore { margin: .5rem 0 .25rem 1.25rem; }
+.push p { margin: .5rem 0; color: #cbd5e1; }
+.push .buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+.highlight > details > summary { outline: 2px solid #475569; outline-offset: 4px; border-radius: .25rem; }

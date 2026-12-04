@@ -69,8 +69,17 @@ PWA gateway work (PLAN.md) is under way. Done: same-origin serving of the
 built app (`src/webApp.js`), the `web/` scaffold, the dev simulator (`sim/`),
 and the Dockerfile/compose files (built and verified 2026-12-03 with the
 dev overlay: gateway healthy, PWA/API/docs served, sim data flowing end to
-end, clean SIGTERM shutdown. The real-broker and tunnel profiles are untested). Not yet implemented: SSE live
-stream, history proxying, PGlite persistence, auth, alerting, Web Push.
+end, clean SIGTERM shutdown). Deployed on TrueNAS behind a Cloudflare Tunnel
++ Access at `pwa.biztechro.com`.
+
+Alerting landed 2026-12-04: PGlite persistence (`src/db.js`), the location
+alert engine (`src/alerts.js` pure, `src/alerting.js` loop), Web Push
+(`src/push.js`, `src/alertRoutes.js`), shared ignores, the Cloudflare
+Access JWT check (`src/auth.js`, off until `CF_ACCESS_*` are set), and the
+PWA's "Alerts on this phone" section + service-worker push handlers.
+Verified end to end locally against a stand-in push service; not yet on a
+real phone. Not yet implemented: SSE live stream, history proxying,
+labels/topology tables.
 
 Never point the simulator (`npm run sim`) at the real broker: it publishes
 fake devices that MQTTPingTracker would ingest as real data.

@@ -177,12 +177,16 @@ without Docker (in-process broker + bare Node).
       API stays internal.
 
 ### 5. Persistence
-- [ ] PGlite at `DB_PATH` (default `/data/gateway` in the container),
-      consistent with the rest of the family.
-- [ ] Tables: `push_subscriptions` (endpoint, keys, user, created/last-ok),
-      `alert_rules`, `alert_state` (current open alerts, so a restart doesn't
-      re-fire them), `labels` (client/location/device/target UUID → display
-      name, category, host-for-display), `topology` (target → parent target).
+- [x] PGlite at `DB_PATH` (default `/data/gateway` in the container,
+      `data/gateway` bare-Node), consistent with the rest of the family.
+      `src/db.js`, append-only migrations in a `schema_version` table.
+- [x] Tables (2026-12-04): `push_subscriptions` (endpoint, keys, user,
+      created/last-ok), `alerts` (open and resolved; open ones stop a restart
+      re-firing them), `ignores` (shared, §7b), `settings` (latency, §7a).
+- [ ] Still to add: `labels` (client/location/device/target UUID → display
+      name, category, host-for-display), `topology` (target → parent
+      target). `alert_rules` only if rules become editable; today they're
+      fixed in `src/alerts.js`.
 - [ ] Labels and topology move here from "frontend-side" (MQTTPingTracker
       PLAN.md) so every phone sees the same names. CRUD endpoints for the PWA's
       settings screen. Note this in MQTTPingTracker's PLAN.md once built.
@@ -203,7 +207,13 @@ without Docker (in-process broker + bare Node).
         device token is issued from an admin endpoint/CLI and entered once on
         the setup screen. The gateway exchanges it for an `HttpOnly`,
         `Secure`, `SameSite=Strict` session cookie.
-- [ ] Remove the current wide-open `cors()` from `src/server.js`. Nothing
+- [x] **Cloudflare Access** is live in front of `pwa.biztechro.com`
+      (seen 2026-12-04). The gateway's JWT check is built (`src/auth.js`,
+      `CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD`, off when unset; `/health`
+      exempt). Switch it on in TrueNAS once LAN-port testing is done.
+- [ ] iOS installed-PWA test against Access (session expiry inside the
+      standalone app).
+- [x] Remove the current wide-open `cors()` from `src/server.js`. Nothing
       legitimate calls the API cross-origin any more, since dev uses the Vite
       proxy. Add a `CORS_ORIGINS` allow-list only if a real cross-origin
       client appears later.
@@ -230,7 +240,7 @@ phone and the pushes all agree. The client only paints what it's given.
       check): `HEALTH_LATENCY_MS` default 500, changed at runtime from the
       PWA's slider via `PUT /api/settings`. Applies from each check's next
       result.
-- [ ] Keep the latency setting across restarts: a `settings` table in §5.
+- [x] Keep the latency setting across restarts: `settings` table (§5).
 - [x] Device offline (status/LWT) → its checks show `unknown` (grey), not
       red. After it comes back they stay `unknown` until a result arrives,
       but the stale clock starts at the online status.
@@ -238,8 +248,8 @@ phone and the pushes all agree. The client only paints what it's given.
       configured with a different interval would be judged against the wrong
       one. Infer per check from observed gaps if that ever happens.
 - [ ] Yellow never pushes. Red pushes only after it has held for a short
-      while (§7 debounce). Transitions are currently only logged; feed them
-      to SSE (§3) and the alert engine (§7).
+      while (§7 debounce). Done for **locations** (§7b → §7); MQTTPingTracker
+      check transitions are still only logged.
 - [ ] **Later (not in the first PWA version):** BiztechMQTTServerFrameWork
       checks, which publish to the same broker on
       `{projectId}/{systemId}/checks/{checkId}` (retained). Add a per-type
@@ -281,43 +291,57 @@ minute, today. `src/connections.js` (pure) + `src/frameworkTopic.js`;
       or when the gateway's `lastGreenAt` is later than the ignore (it
       recovered while the app was closed). `lastGreenAt` is in memory, so a
       gateway restart during a short recovery can miss it.
-- [ ] Once pushes exist (§8), ignores must suppress them too, which a
-      browser-only list can't do: move ignores to the gateway (shared by
-      all phones) at that point.
+- [x] Ignores moved to the gateway (2026-12-04): `ignores` table,
+      `/api/ignores`, shared by all phones, and they suppress pushes. They
+      end when the location is green. Each browser hands its old
+      localStorage list over once.
 - [ ] Simulator support for connection tests (the dev stack can't force
       these scenarios yet; covered by unit tests and a read-only run
       against the real broker).
-- [ ] Feed location transitions to SSE (§3) and alerts (§7) instead of
-      MQTTPingTracker check transitions. Red is the push trigger.
+- [x] Location state feeds the alert engine (§7); red is the push
+      trigger. SSE (§3) still to do.
 - [ ] Watcher display names come from check labels ("(from Vance)"); move
       to the shared labels table (§5) when it exists.
 
 ### 7. Alert engine
-- [ ] Pure module (`src/alerts.js`): consumes parsed `status` / `live` /
-      `rollup` events plus rules, and emits `open` / `resolve` transitions. Unit
-      tested with no broker, like `cache.js`.
-- [ ] Initial rules: device offline (status/LWT) for ≥ N min; target loss
-      ≥ X% over a window, or ≥ N consecutive failed live pings; latency
-      above a threshold (optional).
-- [ ] Debounce and hysteresis so flapping doesn't spam phones; always send a
-      "recovered" notice.
+Built 2026-12-04 for **locations** (§7b), which is what the PWA shows.
+- [x] Pure module (`src/alerts.js`): takes the current locations, emits
+      `open` / `resolve` / `unignore` actions. `src/alerting.js` runs it
+      every 5 s, stores the result (§5) and pushes (§8).
+- [x] Rule: a red location opens an alert (connections.js's 3-minute red
+      hold is the debounce). Green held `ALERT_RESOLVE_HOLD_MS` (2 min)
+      resolves it with a "back up" notice (the hysteresis). Yellow/unknown
+      keep it open. Nothing opens or resolves in the first 30 s after
+      start, while retained results are still arriving.
+- [ ] MQTTPingTracker rules, if wanted (the PWA doesn't show these today):
+      device offline (status/LWT) for ≥ N min; target loss ≥ X% over a
+      window, or ≥ N consecutive failed live pings; latency above a
+      threshold (optional).
 - [ ] Topology suppression: if a parent target is down, suppress child
       alerts and attribute to the parent (this is what the topology graph is
       for).
-- [ ] Restart safety: on reconnect, retained `status` repopulates device state.
-      Persisted `alert_state` prevents duplicate pushes.
+- [x] Restart safety: open alerts are in the database, so a restart with
+      a location still red doesn't push again (checked end to end
+      2026-12-04).
 
 ### 8. Web Push
-- [ ] `web-push` package; VAPID keypair in `.env` (`VAPID_PUBLIC_KEY`,
-      `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT=mailto:…`), plus a
-      `npm run vapid:generate` script.
-- [ ] Endpoints: `GET /api/push/vapid-public-key`,
+Built 2026-12-04 (`src/push.js`, `src/alertRoutes.js`). Checked end to end
+against a local stand-in push service that decrypts like a phone; not yet
+on a real phone.
+- [x] `web-push` package. VAPID keypair generated on first start and kept
+      in the `settings` table, with the subscriptions that depend on it;
+      `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` in `.env` override it
+      (`npm run vapid:generate`). `VAPID_SUBJECT=mailto:…` is the one
+      required setting.
+- [x] Endpoints: `GET /api/push/vapid-public-key`,
       `POST /api/push/subscribe`, `DELETE /api/push/subscribe`,
-      `POST /api/push/test` (sends a test notification to the caller).
-- [ ] Delete subscriptions on 404/410 from the push service.
-- [ ] Payload: short title/body, a `tag` per alert so a later update replaces
-      the earlier notification, and a same-origin deep link path (e.g.
-      `/alerts/<id>`), which the SPA fallback (§1b) serves.
+      `POST /api/push/test` (sends a test notification to `{ endpoint }`).
+- [x] Delete subscriptions on 404/410 from the push service.
+- [x] `Urgency: high` (so Android's Doze doesn't hold it back), TTL 6 h.
+- [x] Payload: short title/body, a `tag` per location so "back up" replaces
+      "down", and a same-origin deep link `/?location=<id>` (expands and
+      scrolls to it).
+- [ ] Everyone subscribed gets every alert (open question below).
 - [ ] Push subscriptions are tied to the origin. Moving the app to another
       hostname later means every phone has to subscribe again, so settle
       `pwa.biztechro.com` before inviting real users.

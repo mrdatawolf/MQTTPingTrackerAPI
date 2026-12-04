@@ -25,10 +25,18 @@ services:
       HEALTH_YELLOW_AFTER: "1"
       HEALTH_RED_AFTER: "2"
       HEALTH_PING_INTERVAL_MS: "5000"
+      # Alerts (Web Push): a contact address the push services can reach if
+      # something goes wrong. The push keys are generated on first start and
+      # kept in the gateway-data volume, with the phones' subscriptions.
+      VAPID_SUBJECT: mailto:<contact email>
+      # Cloudflare Access check. Leave empty while testing on the LAN port;
+      # once set, only requests that came through Access are served.
+      CF_ACCESS_TEAM_DOMAIN: ""
+      CF_ACCESS_AUD: ""
     ports:
-      # LAN access for testing: http://<truenas-ip>:3003. There's no login
-      # yet (PLAN.md §6), so don't forward this port on the router. The
-      # Cloudflare Tunnel, once added, doesn't need it at all.
+      # LAN access for testing: http://<truenas-ip>:3003. This port skips
+      # Cloudflare Access unless CF_ACCESS_* above are set, so don't forward
+      # it on the router. The Cloudflare Tunnel doesn't need it at all.
       - "3003:3003"
     volumes:
       - gateway-data:/data

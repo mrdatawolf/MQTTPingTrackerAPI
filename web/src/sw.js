@@ -18,4 +18,43 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
-// TODO(web/TODO.md §5): push and notificationclick handlers.
+// Alert pushes from the gateway (../PLAN.md §8). These run even when the app
+// is closed. Payload: { title, body, tag, url, state }. "Back up" reuses the
+// "down" tag, so it replaces that notification rather than stacking.
+self.addEventListener('push', (event) => {
+  let data;
+  try {
+    data = event.data?.json() ?? {};
+  } catch {
+    data = { body: event.data?.text() };
+  }
+  event.waitUntil(self.registration.showNotification(data.title ?? 'PingTracker', {
+    body: data.body ?? '',
+    tag: data.tag,
+    renotify: Boolean(data.tag), // buzz again when a notice replaces an older one
+    requireInteraction: data.state === 'red', // a "down" notice stays until dismissed
+    icon: '/icon.svg',
+    data: { url: data.url ?? '/' },
+  }));
+});
+
+// Tapping a notification opens the app at that location: the open window if
+// there is one, otherwise a new one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url ?? '/', self.location.origin).href;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const existing = windows.find((w) => new URL(w.url).origin === self.location.origin);
+    if (existing) {
+      await existing.focus();
+      try {
+        await existing.navigate(url);
+      } catch {
+        // An uncontrolled page can't be navigated; focusing it is enough.
+      }
+      return;
+    }
+    await self.clients.openWindow(url);
+  })());
+});

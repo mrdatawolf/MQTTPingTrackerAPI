@@ -1,9 +1,9 @@
 import express from 'express';
-import cors from 'cors';
 import swaggerJsdoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
 import { fileURLToPath } from 'node:url';
 import { mountWebApp } from './webApp.js';
+import { mountAlertRoutes } from './alertRoutes.js';
 import { parseSettingsPatch } from './health.js';
 // Root package.json is the one version number: bump it there and both the
 // API docs and the PWA badge (web/vite.config.js) follow.
@@ -102,11 +102,19 @@ const swaggerSpec = swaggerJsdoc({
             downSince: { type: 'string', format: 'date-time', nullable: true },
             lastGreenAt: {
               type: 'string', format: 'date-time', nullable: true,
-              description: 'Last time it was green (in memory; null after a restart until next green). The PWA clears a user\'s ignore when this passes the time they ignored it.',
+              description: 'Last time it was green (in memory; null after a restart until next green).',
             },
             watchersDown: { type: 'integer' },
             watchersCounted: { type: 'integer' },
             views: { type: 'array', items: { $ref: '#/components/schemas/ConnectionView' } },
+            ignored: {
+              allOf: [{ $ref: '#/components/schemas/Ignore' }], nullable: true,
+              description: 'Set when someone ignored this location until it is back up. Shared by every phone; ends by itself when the location is green.',
+            },
+            alert: {
+              allOf: [{ $ref: '#/components/schemas/Alert' }], nullable: true,
+              description: 'The open alert for this location, if any.',
+            },
           },
         },
         Watcher: {
@@ -147,7 +155,7 @@ const swaggerSpec = swaggerJsdoc({
       },
     },
   },
-  apis: [fileURLToPath(import.meta.url)],
+  apis: [fileURLToPath(import.meta.url), fileURLToPath(new URL('./alertRoutes.js', import.meta.url))],
 });
 
 const MIN_WAIT_MS = 1_000;
@@ -163,9 +171,14 @@ function getTimeoutMs(value) {
 
 // options.webRoot: directory holding the built PWA (web/dist). Unset means
 // API only, which is how bare-Node dev and the unit tests run.
-export function createApp(mqttApi, { webRoot } = {}) {
+// options.auth: Cloudflare Access middleware (auth.js), or null when off.
+// options.alerting/push/store: alerts, Web Push and the database; without
+// them (unit tests) those routes aren't mounted.
+// No cors(): the PWA is served from this origin, and dev goes through the
+// Vite proxy, so nothing legitimate calls the API cross-origin (PLAN.md §6).
+export function createApp(mqttApi, { webRoot, auth, alerting, push, store } = {}) {
   const app = express();
-  app.use(cors());
+  if (auth) app.use(auth);
 
   /**
    * @openapi
@@ -182,9 +195,10 @@ export function createApp(mqttApi, { webRoot } = {}) {
    *               properties:
    *                 ok: { type: boolean }
    *                 service: { type: string }
+   *                 version: { type: string, description: From package.json }
    */
   app.get('/health', (_req, res) => {
-    res.json({ ok: true, service: 'mqttpingtrackerapi' });
+    res.json({ ok: true, service: 'mqttpingtrackerapi', version: pkg.version });
   });
 
   /**
@@ -494,7 +508,8 @@ export function createApp(mqttApi, { webRoot } = {}) {
    *                 watchers: { type: array, items: { $ref: '#/components/schemas/Watcher' } }
    */
   app.get('/api/connections', async (_req, res) => {
-    res.json(await mqttApi.getConnections());
+    const snapshot = await mqttApi.getConnections();
+    res.json(alerting ? alerting.annotate(snapshot) : snapshot);
   });
 
   /**
@@ -553,7 +568,7 @@ export function createApp(mqttApi, { webRoot } = {}) {
    *             schema: { $ref: '#/components/schemas/HealthSettings' }
    *   put:
    *     summary: Change the latency limit. Applies from each check's next result.
-   *     description: Held in memory until persistence (PLAN.md §5) lands; a restart reverts to HEALTH_LATENCY_MS.
+   *     description: Saved in the gateway's database, so it survives a restart (HEALTH_LATENCY_MS is only the first-run value).
    *     requestBody:
    *       required: true
    *       content:
@@ -581,8 +596,12 @@ export function createApp(mqttApi, { webRoot } = {}) {
       res.status(400).json({ error });
       return;
     }
-    res.json(await mqttApi.updateHealthSettings(patch));
+    const updated = await mqttApi.updateHealthSettings(patch);
+    await store?.setSetting('latencyMs', updated.latencyMs);
+    res.json(updated);
   });
+
+  if (alerting && push && store) mountAlertRoutes(app, { push, store, alerting });
 
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 

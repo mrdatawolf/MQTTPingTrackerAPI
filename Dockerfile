@@ -19,6 +19,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY src/ ./src/
 # The dev simulator (compose.dev.yaml) reuses this image with another command.
 COPY sim/ ./sim/
+# npm run vapid:generate, runnable in the container: node scripts/vapid-generate.js
+COPY scripts/ ./scripts/
 COPY --from=web /build/web/dist ./public
 
 # Container-side defaults; compose.yaml pins these so a bare-Node .env can't

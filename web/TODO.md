@@ -83,10 +83,12 @@ phone ──HTTPS──▶ pwa.biztechro.com (Cloudflare Tunnel)
       always same-origin `/api`.
 - [ ] "Install this app" guidance, with an iOS-specific Home Screen walkthrough
       (iOS push won't work until the app is installed).
-- [ ] Notification permission request, triggered by a user tap (required by
+- [x] Notification permission request, triggered by a user tap (required by
       iOS/Safari), followed by `PushManager.subscribe` with the gateway's VAPID
-      public key and `POST /api/push/subscribe`.
-- [ ] "Send test notification" button (gateway `POST /api/push/test`).
+      public key and `POST /api/push/subscribe`. "Alerts on this phone"
+      section (`src/push.js`, `src/pushControls.js`); explains iOS
+      not-installed, blocked permission and server-not-configured cases.
+- [x] "Send test notification" button (gateway `POST /api/push/test`).
 - [ ] Handle an expired session (401, or an Access login redirect on a
       `fetch`): show a "sign in again" prompt instead of failing silently.
 
@@ -103,9 +105,9 @@ phone ──HTTPS──▶ pwa.biztechro.com (Cloudflare Tunnel)
 - [ ] Alert list/history view; tapping a push notification deep-links here
       (same-origin path, e.g. `/alerts/<id>`, served by the gateway's SPA
       fallback).
-- [ ] Service worker: `push` handler (show notification, `tag` per alert so
-      updates replace earlier ones) and `notificationclick` (focus/open the app
-      at the deep link).
+- [x] Service worker: `push` handler (show notification, `tag` per alert so
+      updates replace earlier ones; "down" stays until dismissed) and
+      `notificationclick` (focus/open the app at `/?location=<id>`).
 
 ### 6. Offline & updates
 - [ ] Cache the app shell so it opens offline and shows last-known state,
