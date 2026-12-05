@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sortLocations, describeLocation, describeView, describeWatcher, shortLabel } from '../src/locations.js';
+import { sortLocations, describeLocation, describeView, describeWatcher, shortLabel, watcherState, sortWatchers, viewsByWatcher } from '../src/locations.js';
 
 const now = Date.parse('2026-12-03T12:00:00Z');
 
@@ -31,10 +31,10 @@ test('describeView', () => {
 });
 
 test('describeWatcher', () => {
-  assert.equal(describeWatcher({ name: 'Vance', trusted: true, locations: 12 }, now), 'Vance: OK, watching 12 locations');
+  assert.equal(describeWatcher({ name: 'Vance', trusted: true, locations: 12 }, now), 'OK, watching 12 locations');
   assert.equal(
     describeWatcher({ name: 'Vance', trusted: false, reason: 'no-heartbeat', lastHeartbeatAt: '2026-12-03T11:54:00Z', locations: 1 }, now),
-    'Vance: ignored, no heartbeat since 6m ago',
+    'ignored, no heartbeat since 6m ago',
   );
 });
 
@@ -45,4 +45,28 @@ test('shortLabel drops " - " and everything after it', () => {
   assert.equal(shortLabel('Hyphen-ated'), 'Hyphen-ated');
   assert.equal(shortLabel(' - leading'), ' - leading');
   assert.equal(shortLabel(undefined), '');
+});
+
+test('describeView can name the location instead of the watcher', () => {
+  assert.equal(describeView({ watcher: 'Vance', latencyMs: 82, reason: null, ignored: null }, now, 'HQ'), 'HQ: 82 ms');
+});
+
+test('watcherState and sortWatchers', () => {
+  assert.equal(watcherState({ trusted: true }), 'green');
+  assert.equal(watcherState({ trusted: false, reason: 'no-heartbeat' }), 'red');
+  assert.equal(watcherState({ trusted: false, reason: 'no-results' }), 'red');
+  assert.equal(watcherState({ trusted: false, reason: 'disagrees' }), 'yellow');
+  const sorted = sortWatchers([
+    { name: 'B', trusted: true }, { name: 'A', trusted: true },
+    { name: 'D', trusted: false, reason: 'disagrees' }, { name: 'S', trusted: false, reason: 'no-heartbeat' },
+  ]);
+  assert.deepEqual(sorted.map((w) => w.name), ['S', 'D', 'A', 'B']);
+});
+
+test('viewsByWatcher picks one watcher\'s results, worst location first', () => {
+  const locations = [
+    { label: 'HQ', state: 'green', views: [{ watcherKey: 'v', n: 1 }, { watcherKey: 's', n: 2 }] },
+    { label: 'Shop', state: 'red', views: [{ watcherKey: 'v', n: 3 }] },
+  ];
+  assert.deepEqual(viewsByWatcher(locations, 'v').map((r) => [r.location, r.view.n]), [['Shop', 3], ['HQ', 1]]);
 });

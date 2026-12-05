@@ -19,7 +19,12 @@ them into:
 
   Each location is a small card showing its name in its colour. Tap a card
   to open it and see what each watching server reports. Tap it again to
-  close it.
+  close it. The watching servers at the top work the same way: green while
+  they're reporting, red when one has gone quiet, and yellow when its
+  results don't match the other servers' and are being ignored.
+
+  The switch at the top picks the look: half-circle follows your phone,
+  sun is light, moon is dark.
 - **Alerts on your phone.** Turn on "Alerts on this phone" in the app and
   you'll get a push notification when a location turns red, and the alert
   clears itself once the location has been green again for a while.

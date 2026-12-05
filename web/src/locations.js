@@ -30,13 +30,14 @@ const IGNORED = {
 };
 
 // "from Vance: 82 ms" / "from STL: no reply, 3 misses (ignored: …)".
-export function describeView(v, now = Date.now()) {
+// A watcher's card names the location instead: who = "Vance Office".
+export function describeView(v, now = Date.now(), who = `from ${v.watcher}`) {
   let text;
   if (v.reason === 'failed') text = `no reply, ${v.misses} miss${v.misses === 1 ? '' : 'es'}`;
   else if (v.reason === 'slow') text = `slow (${v.latencyMs} ms)`;
   else text = typeof v.latencyMs === 'number' ? `${v.latencyMs} ms` : 'up';
   const ignored = v.ignored ? ` (${IGNORED[v.ignored] ?? 'ignored'}, ${timeAgo(v.lastSeenAt, now)})` : '';
-  return `from ${v.watcher}: ${text}${ignored}`;
+  return `${who}: ${text}${ignored}`;
 }
 
 const WATCHER_REASONS = {
@@ -45,11 +46,30 @@ const WATCHER_REASONS = {
   disagrees: () => 'sees most locations down while others see them up',
 };
 
+// Watchers use the same colours as locations: a trusted one is green; one
+// that stopped reporting is red; one that only disagrees with the others is
+// yellow (it is still running, its answers just aren't believed).
+export function watcherState(w) {
+  if (w.trusted) return 'green';
+  return w.reason === 'disagrees' ? 'yellow' : 'red';
+}
+
+export function sortWatchers(watchers) {
+  return [...watchers].sort((a, b) =>
+    ORDER[watcherState(a)] - ORDER[watcherState(b)] || String(a.name).localeCompare(String(b.name)));
+}
+
+// Every result one watcher reports, across all locations, worst first.
+export function viewsByWatcher(locations, key) {
+  return sortLocations(locations).flatMap((l) =>
+    l.views.filter((v) => v.watcherKey === key).map((v) => ({ location: l.label, view: v })));
+}
+
 export function describeWatcher(w, now = Date.now()) {
   const n = `${w.locations} location${w.locations === 1 ? '' : 's'}`;
-  if (w.trusted) return `${w.name}: OK, watching ${n}`;
+  if (w.trusted) return `OK, watching ${n}`;
   const why = WATCHER_REASONS[w.reason]?.(w, now) ?? w.reason;
-  return `${w.name}: ignored, ${why}`;
+  return `ignored, ${why}`;
 }
 
 // The card name: "Vance Office - Main gateway" → "Vance Office". The full

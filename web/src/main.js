@@ -1,5 +1,9 @@
 import { registerSW } from 'virtual:pwa-register';
-import { sortLocations, describeLocation, describeView, describeWatcher, shortLabel } from './locations.js';
+import {
+  sortLocations, describeLocation, describeView, describeWatcher, shortLabel,
+  watcherState, sortWatchers, viewsByWatcher,
+} from './locations.js';
+import { el, renderCard } from './cards.js';
 import { legacyIgnores, clearLegacyIgnores } from './ignores.js';
 import { setupPushControls } from './pushControls.js';
 import { timeAgo } from './format.js';
@@ -26,7 +30,7 @@ const ignoredHeading = document.getElementById('ignored-heading');
 const message = document.getElementById('message');
 const latency = document.getElementById('latency');
 const latencyValue = document.getElementById('latency-value');
-const open = new Set(); // locations the user has expanded, kept across refreshes
+const open = new Set(); // cards the user has expanded, kept across refreshes
 // A notification tap opens /?location=<id>: expand that one and scroll to it.
 let focusId = new URLSearchParams(location.search).get('location');
 if (focusId) open.add(focusId);
@@ -35,13 +39,6 @@ async function getJson(url, init) {
   const res = await fetch(url, init);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
-}
-
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text != null) node.textContent = text;
-  return node;
 }
 
 // Ignores live on the gateway (../PLAN.md §7b): shared by every phone, and
@@ -70,35 +67,34 @@ function ignoredText(ignored, now) {
   return `ignored ${timeAgo(ignored.ignoredAt, now)}${by}`;
 }
 
-const STATE_WORDS = { green: 'up', yellow: 'warning', red: 'down', unknown: 'unknown' };
-
-// A small card showing only the short name, coloured by state. Tapping it
-// opens it to full width with the details. Colours come from the gateway
-// (../PLAN.md §7b); this only paints them.
+// Colours come from the gateway (../PLAN.md §7b); this only paints them.
 function renderLocation(l, now) {
   const ignoredAt = l.ignored;
-  const li = el('li', [ignoredAt && 'ignored-location', l.subjectId === focusId && 'highlight'].filter(Boolean).join(' ') || null);
-  li.dataset.subjectId = l.subjectId;
-  const details = el('details');
-  details.open = open.has(l.subjectId);
-  details.addEventListener('toggle', () => (details.open ? open.add(l.subjectId) : open.delete(l.subjectId)));
-  const summary = el('summary', ignoredAt ? 'tone-ignored' : `tone-${l.state}`);
-  summary.title = l.label;
-  // The colour alone carries the state, so screen readers get it as a word.
-  const stateWord = ignoredAt ? 'ignored' : STATE_WORDS[l.state] ?? l.state;
-  summary.append(
-    el('span', 'name name-short', shortLabel(l.label)),
-    el('span', 'name name-full', l.label),
-    el('span', 'sr-only', `, ${stateWord}`),
-  );
-  const detail = ignoredAt ? `${describeLocation(l)} · ${ignoredText(ignoredAt, now)}` : describeLocation(l);
-  const views = el('ul', 'views');
-  views.append(...l.views.map((v) => el('li', v.ignored ? 'state-unknown ignored' : `state-${v.state}`, describeView(v, now))));
-  details.append(summary, el('p', 'detail', detail), views);
-  const button = ignoreButton(l);
-  if (button) details.append(button);
-  li.append(details);
-  return li;
+  return renderCard({
+    id: l.subjectId,
+    label: l.label,
+    tone: ignoredAt ? 'ignored' : l.state,
+    detail: ignoredAt ? `${describeLocation(l)} · ${ignoredText(ignoredAt, now)}` : describeLocation(l),
+    rows: l.views.map((v) => ({ tone: v.ignored ? 'ignored' : v.state, text: describeView(v, now) })),
+    action: ignoreButton(l),
+    openIds: open,
+    className: l.subjectId === focusId ? 'highlight' : null,
+  });
+}
+
+// A watching server: same card, its results across every location.
+function renderWatcher(w, locations, now) {
+  return renderCard({
+    id: `watcher:${w.key}`,
+    label: w.name,
+    tone: watcherState(w),
+    detail: describeWatcher(w, now),
+    rows: viewsByWatcher(locations, w.key).map(({ location, view }) => ({
+      tone: view.ignored ? 'ignored' : view.state,
+      text: describeView(view, now, shortLabel(location)),
+    })),
+    openIds: open,
+  });
 }
 
 function render({ locations, watchers }) {
@@ -107,18 +103,17 @@ function render({ locations, watchers }) {
   const watched = sorted.filter((l) => !l.ignored);
   const ignored = sorted.filter((l) => l.ignored);
   message.textContent = locations.length ? '' : 'No locations seen yet.';
+  watcherList.replaceChildren(...sortWatchers(watchers).map((w) => renderWatcher(w, locations, now)));
   locationList.replaceChildren(...watched.map((l) => renderLocation(l, now)));
   ignoredList.replaceChildren(...ignored.map((l) => renderLocation(l, now)));
   ignoredHeading.hidden = ignored.length === 0;
-  watcherList.replaceChildren(...watchers.map((w) =>
-    el('li', w.trusted ? 'state-green' : 'state-unknown', describeWatcher(w, now))));
   scrollToFocus();
 }
 
 // Once, after the deep-linked location first shows up.
 function scrollToFocus() {
   if (!focusId) return;
-  const target = document.querySelector(`li[data-subject-id="${CSS.escape(focusId)}"]`);
+  const target = document.querySelector(`li[data-card-id="${CSS.escape(focusId)}"]`);
   if (!target) return;
   target.scrollIntoView({ block: 'center' });
   history.replaceState(null, '', location.pathname);

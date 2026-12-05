@@ -17,8 +17,9 @@
 
 :root { font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); }
 body { margin: 0; padding: env(safe-area-inset-top) 1rem 1rem; }
-header { display: flex; align-items: center; gap: .75rem; }
-h1 { font-size: 1.25rem; }
+header { display: flex; align-items: center; gap: .4rem; }
+header h1 { margin-right: .25rem; }
+h1 { font-size: 1.15rem; }
 .badge { font-size: .75rem; padding: .1rem .4rem; border-radius: .25rem; background: var(--border); }
 ul { list-style: none; padding: 0; }
 li { padding: .5rem 0; border-bottom: 1px solid var(--line); }
@@ -78,19 +79,32 @@ button.ignore { margin: .5rem 0 .25rem 1.25rem; }
 .tone-ignored { font-weight: 400; }
 .cards > li.highlight { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* Display: System / Light / Dark */
-.theme-choice { border: 0; margin: 0; padding: .75rem 0; min-width: 0; }
-.theme-choice legend { padding: 0; margin-bottom: .5rem; }
-.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: .375rem; overflow: hidden; }
-.segmented label { position: relative; }
-.segmented input { position: absolute; opacity: 0; inset: 0; width: 100%; margin: 0; cursor: pointer; }
-.segmented span { display: block; padding: .4rem .9rem; font-size: .875rem; background: var(--surface); }
-.segmented label + label span { border-left: 1px solid var(--border); }
-.segmented input:checked + span { background: var(--fg); color: var(--bg); }
-.segmented input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Display: System / Light / Dark, as a three-position switch in the header.
+   The radios stay real inputs (src/theme.js reads them); the thumb slides
+   under whichever is checked. */
+.theme-switch {
+  position: relative; display: inline-grid; grid-template-columns: repeat(3, 1.75rem);
+  flex: none; margin: 0 0 0 auto; padding: 2px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+}
+.theme-switch .thumb {
+  position: absolute; top: 2px; left: 2px; width: 1.75rem; height: calc(100% - 4px);
+  border-radius: 999px; background: var(--fg); transition: transform .2s ease;
+}
+.theme-switch:has(input[value='light']:checked) .thumb { transform: translateX(1.75rem); }
+.theme-switch:has(input[value='dark']:checked) .thumb { transform: translateX(3.5rem); }
+.theme-switch label { position: relative; display: grid; place-items: center; height: 1.75rem; color: var(--muted); cursor: pointer; }
+.theme-switch label:has(input:checked) { color: var(--bg); }
+.theme-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.theme-switch svg { width: 1rem; height: 1rem; }
+.theme-switch label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 999px; }
+@media (prefers-reduced-motion: reduce) { .theme-switch .thumb { transition: none; } }
 
 /* Help dialog */
-.help-open { margin-left: auto; }
+.help-open {
+  flex: none; width: 2rem; height: 2rem; padding: 0; border-radius: 999px;
+  font-weight: 700; font-size: 1rem; line-height: 1;
+}
 .help {
   padding: 0; border: 1px solid var(--border); border-radius: .5rem;
   background: var(--bg); color: var(--fg);
