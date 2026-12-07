@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { verifyJwt, readCookie, createAccessAuth } from '../src/auth.js';
+import { verifyJwt, readCookie, createAccessAuth, safeReturnPath } from '../src/auth.js';
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const ISSUER = 'https://team.cloudflareaccess.com';
@@ -56,4 +56,21 @@ test('middleware is off without config, and guards /api but not /health when on'
   const ok = await run('/api/connections', { 'cf-access-jwt-assertion': token });
   assert.equal(ok.next, true);
   assert.equal(ok.user.email, 'a@example.com');
+});
+
+test('safeReturnPath keeps same-site paths only', () => {
+  assert.equal(safeReturnPath('/?location=abc'), '/?location=abc');
+  assert.equal(safeReturnPath('/'), '/');
+  for (const bad of [undefined, '', 'https://evil.example/', '//evil.example/', '/\\evil.example', 'evil', ['/a']]) {
+    assert.equal(safeReturnPath(bad), '/', String(bad));
+  }
+});
+
+test('/api/login gets the page answer, not JSON, when not signed in', async () => {
+  const mw = createAccessAuth({ teamDomain: 'team.cloudflareaccess.com', audience: AUD, fetchImpl: async () => ({ ok: true, json: async () => ({ keys: [] }) }) });
+  const out = { status: 200, json: false };
+  const res = { status(c) { out.status = c; return this; }, json() { out.json = true; return this; }, type() { return this; }, send() { return this; } };
+  await mw({ path: '/api/login', get: () => undefined }, res, () => {});
+  assert.equal(out.status, 403);
+  assert.equal(out.json, false);
 });

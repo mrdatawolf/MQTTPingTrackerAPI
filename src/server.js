@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { mountWebApp } from './webApp.js';
 import { mountAlertRoutes } from './alertRoutes.js';
 import { parseSettingsPatch } from './health.js';
+import { safeReturnPath } from './auth.js';
 // Root package.json is the one version number: bump it there and both the
 // API docs and the PWA badge (web/vite.config.js) follow.
 import pkg from '../package.json' with { type: 'json' };
@@ -199,6 +200,30 @@ export function createApp(mqttApi, { webRoot, auth, alerting, push, store } = {}
    */
   app.get('/health', (_req, res) => {
     res.json({ ok: true, service: 'mqttpingtrackerapi', version: pkg.version });
+  });
+
+  /**
+   * @openapi
+   * /api/login:
+   *   get:
+   *     summary: Sign-in page hop for the PWA
+   *     description: >
+   *       The app opens this as a full page when its Cloudflare Access session
+   *       has run out. It lives under /api so the service worker never answers
+   *       it from cache: the request reaches Cloudflare, which shows its
+   *       sign-in and then lets the request through. Here it just sends the
+   *       browser back into the app.
+   *     parameters:
+   *       - in: query
+   *         name: to
+   *         schema: { type: string, default: / }
+   *         description: Path on this site to go back to. Anything else means /.
+   *     responses:
+   *       302:
+   *         description: Signed in; redirect back into the app
+   */
+  app.get('/api/login', (req, res) => {
+    res.set('cache-control', 'no-store').redirect(302, safeReturnPath(req.query.to));
   });
 
   /**

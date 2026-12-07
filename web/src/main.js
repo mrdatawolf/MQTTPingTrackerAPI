@@ -9,6 +9,8 @@ import { setupPushControls } from './pushControls.js';
 import { timeAgo } from './format.js';
 import { setupTheme } from './theme.js';
 import { setupHelp } from './help.js';
+import { api, getJson, SignedOutError } from './api.js';
+import { setupSignInPrompt } from './signInPrompt.js';
 import './style.css';
 
 // Scaffold only: proves the build → gateway → same-origin /api path works.
@@ -30,21 +32,19 @@ const ignoredHeading = document.getElementById('ignored-heading');
 const message = document.getElementById('message');
 const latency = document.getElementById('latency');
 const latencyValue = document.getElementById('latency-value');
+const signedIn = setupSignInPrompt({
+  banner: document.getElementById('signin'),
+  button: document.getElementById('signin-button'),
+});
 const open = new Set(); // cards the user has expanded, kept across refreshes
 // A notification tap opens /?location=<id>: expand that one and scroll to it.
 let focusId = new URLSearchParams(location.search).get('location');
 if (focusId) open.add(focusId);
 
-async function getJson(url, init) {
-  const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
-
 // Ignores live on the gateway (../PLAN.md §7b): shared by every phone, and
 // they silence pushes. The gateway ends one when its location is green.
 async function setIgnored(subjectId, ignored) {
-  await fetch(`/api/ignores/${encodeURIComponent(subjectId)}`, { method: ignored ? 'PUT' : 'DELETE' });
+  await api(`/api/ignores/${encodeURIComponent(subjectId)}`, { method: ignored ? 'PUT' : 'DELETE' });
 }
 
 function ignoreButton(l) {
@@ -138,8 +138,10 @@ async function moveLegacyIgnores() {
 async function refresh() {
   try {
     render(await getJson('/api/connections'));
+    signedIn();
   } catch (err) {
-    message.textContent = `Can't reach the gateway (${err.message}).`;
+    // Signed out: the sign-in prompt (signInPrompt.js) says so.
+    message.textContent = err instanceof SignedOutError ? '' : `Can't reach the gateway (${err.message}).`;
   }
 }
 

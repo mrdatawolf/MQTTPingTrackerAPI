@@ -78,3 +78,17 @@ test('settings: PUT validates and updates the latency limit', async () => {
 test('connections route returns locations and watchers', async () => {
   assert.deepEqual((await callRoute('/api/connections')).body, connections);
 });
+
+test('/api/login sends the browser back into the app, same-site only', () => {
+  const app = createApp(createFakeMqttApi());
+  const layer = app.router.stack.find((item) => item.route?.path === '/api/login');
+  assert.ok(layer, 'route /api/login is registered');
+  const go = (to) => {
+    const out = {};
+    const res = { set() { return this; }, redirect(code, url) { out.code = code; out.url = url; return this; } };
+    layer.route.stack.at(-1).handle({ query: { to } }, res);
+    return out;
+  };
+  assert.deepEqual(go('/?location=x'), { code: 302, url: '/?location=x' });
+  assert.deepEqual(go('https://evil.example/'), { code: 302, url: '/' });
+});

@@ -211,8 +211,20 @@ without Docker (in-process broker + bare Node).
       (seen 2026-12-04). The gateway's JWT check is built (`src/auth.js`,
       `CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD`, off when unset; `/health`
       exempt). Switch it on in TrueNAS once LAN-port testing is done.
+- [x] Expired-session handling in the PWA (2026-12-07). Without a session,
+      Access answers every request with a 302 to its login site, which a
+      `fetch` can't follow. The app's `/api` calls don't follow redirects
+      (`web/src/api.js`), so a redirect or a 401 means "signed out". The app
+      then does a full page load of `GET /api/login?to=<page>`: `/api` is
+      outside the service worker, so it reaches Access, which shows its
+      login, and the gateway redirects back. It goes there on its own when
+      the app is on screen, at most once every 2 minutes; otherwise it shows
+      a "Sign in" banner. The service worker also leaves `/cdn-cgi/` alone,
+      because Access sets its cookie at `/cdn-cgi/access/authorized` after a
+      login, and serving the cached app there would drop that cookie.
 - [ ] iOS installed-PWA test against Access (session expiry inside the
-      standalone app).
+      standalone app). The flow above was verified in desktop Chromium
+      against a stand-in for Access, not yet on a phone.
 - [x] Remove the current wide-open `cors()` from `src/server.js`. Nothing
       legitimate calls the API cross-origin any more, since dev uses the Vite
       proxy. Add a `CORS_ORIGINS` allow-list only if a real cross-origin

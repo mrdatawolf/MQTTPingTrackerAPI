@@ -9,8 +9,11 @@ import { NavigationRoute, registerRoute } from 'workbox-routing';
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
+// /cdn-cgi/ is Cloudflare's: after a sign-in, Access sends the browser to
+// /cdn-cgi/access/authorized to set its session cookie. Answering that from
+// cache would drop the cookie and leave the app signed out.
 registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), {
-  denylist: [/^\/api(\/|$)/, /^\/health$/],
+  denylist: [/^\/api(\/|$)/, /^\/health$/, /^\/cdn-cgi\//],
 }));
 
 // The page asks for this when the user accepts the "new version" prompt.

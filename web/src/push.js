@@ -2,6 +2,8 @@
 // gateway's Web Push (../PLAN.md §8). The pure helpers at the top are unit
 // tested; the rest is thin browser glue.
 
+import { api } from './api.js';
+
 // The VAPID key comes as URL-safe base64; PushManager wants bytes.
 export function urlBase64ToUint8Array(base64) {
   const padded = (base64 + '='.repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
@@ -32,7 +34,7 @@ export function browserPushEnv(win = window) {
 }
 
 async function post(url, body, method = 'POST') {
-  const res = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await api(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) {
     const { error } = await res.json().catch(() => ({}));
     throw new Error(error ?? `HTTP ${res.status}`);
@@ -48,7 +50,7 @@ export async function currentSubscription() {
 export async function enablePush() {
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') throw new Error('Notifications were not allowed.');
-  const res = await fetch('/api/push/vapid-public-key');
+  const res = await api('/api/push/vapid-public-key');
   if (!res.ok) throw new Error(res.status === 503 ? "Alerts aren't set up on the server yet." : `HTTP ${res.status}`);
   const { publicKey } = await res.json();
   const reg = await navigator.serviceWorker.ready;

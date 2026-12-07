@@ -99,10 +99,18 @@ export function createAccessAuth({ teamDomain, audience, fetchImpl = fetch, log 
       req.user = { email: payload.email ?? payload.common_name ?? null };
       return next();
     }
-    if (req.path.startsWith('/api')) {
+    // /api/login is opened as a page (see server.js), so it gets the page answer.
+    if (req.path.startsWith('/api') && req.path !== '/api/login') {
       res.status(401).json({ error: `Not signed in (${error})` });
     } else {
       res.status(403).type('text').send('Open this app through its Cloudflare Access address to sign in.');
     }
   };
+}
+
+// Where /api/login sends the browser back to: a path on this site only, so
+// the route can't be used to bounce someone to another site.
+export function safeReturnPath(value) {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/';
+  return value;
 }

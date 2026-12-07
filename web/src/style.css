@@ -100,6 +100,15 @@ button.ignore { margin: .5rem 0 .25rem 1.25rem; }
 .theme-switch label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 999px; }
 @media (prefers-reduced-motion: reduce) { .theme-switch .thumb { transition: none; } }
 
+/* Shown when the Cloudflare Access session has run out (src/signInPrompt.js). */
+.signin {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+  margin: .75rem 0; padding: .6rem .75rem;
+  border: 1px solid var(--red); border-radius: .5rem; background: var(--surface);
+}
+.signin[hidden] { display: none; }
+.signin p { margin: 0; }
+
 /* Help dialog */
 .help-open {
   flex: none; width: 2rem; height: 2rem; padding: 0; border-radius: 999px;
